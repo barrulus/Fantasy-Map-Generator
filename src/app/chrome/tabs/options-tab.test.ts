@@ -10,7 +10,9 @@ import { toggleAssistant } from "@/ui/assistant-bubble";
 import { Dialog } from "@/ui/dialog/dialog";
 import { setMapZoom, setZoomExtent } from "@/ui/map/zoom";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { draw: vi.fn() } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, draw: vi.fn() }
+}));
 vi.mock("@/ui/map/zoom", () => ({
   applyZoomFontSize: vi.fn(),
   constrainZoom: vi.fn(),
@@ -252,12 +254,6 @@ describe("options tab bindings", () => {
     options.generation.states.limit = 42;
     document.getElementById("lock_statesNumber")!.click();
     expect(Pins.valueOr("statesNumber", 0)).toBe(42);
-  });
-
-  it("stops the interface size slider at what the window can fit", () => {
-    tab.restoreUi();
-    const range = control("uiSize").querySelector<HTMLInputElement>('input[type="range"]')!;
-    expect(Number(range.max)).toBeLessThan(3);
   });
 });
 

@@ -1,5 +1,6 @@
 import { type HierarchyCircularNode, max, pack as packLayout, select, stratify } from "d3";
 import { Controllers } from "@/controllers";
+import { offerNamesIn } from "@/controllers/society/named-places";
 import { EXPENSES } from "@/data/expenses";
 import { CULTURE_TYPE_LABELS, EXPENSE_LABELS } from "@/data/id-labels";
 import { Accounts } from "@/model/economy/accounts";
@@ -9,7 +10,7 @@ import { Burgs } from "@/model/political/burgs-generator";
 import { Stability } from "@/model/political/stability";
 import { STATE_FORMS, type State, States } from "@/model/political/states-generator";
 import { Development } from "@/model/society/development-generator";
-import { Names } from "@/model/society/names-generator";
+import { Meanings } from "@/model/society/names/meanings";
 import { Tags } from "@/model/tags";
 import { getArea, getAreaUnit } from "@/model/units";
 import { redrawEmblem, removeEmblem } from "@/renderers/draw-emblems";
@@ -22,7 +23,7 @@ import { speak } from "@/services/speech";
 import type { LegendItem } from "@/types/legend";
 import { developmentTip } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
-import { closeEntityDialogs, noteIcon } from "@/ui/dialog/dialog-helpers";
+import { closeEntityDialogs, nameEditButton, noteIcon, refreshEditors, speakButton } from "@/ui/dialog/dialog-helpers";
 import { applyLineHighlighting } from "@/ui/dialog/highlighting";
 import { bindColumnSorting, sortDataByColumns } from "@/ui/dialog/sorting";
 import { dialogState } from "@/ui/dialog/state";
@@ -38,9 +39,12 @@ import {
   adjustmentsFromText,
   adjustmentsToText,
   EconomyTerms,
+  getStateFigures,
   prosperityTip,
-  renderProsperityPercent
+  renderProsperityPercent,
+  STATE_FIGURES
 } from "@/ui/economy-view";
+import { checkbox } from "@/ui/elements/checkbox";
 import type { FillBoxElement } from "@/ui/elements/fill-box";
 import { createAnnexMode } from "@/ui/map/annex-mode";
 import { highlightElement, highlightOutline } from "@/ui/map/highlight";
@@ -53,26 +57,13 @@ import { sentences, t } from "@/utils/i18n";
 import { getAdjective } from "@/utils/language-utils";
 import { applyOption, ensureEl, findEl, getPointer } from "@/utils/node-utils";
 import { rn, si } from "@/utils/number-utils";
-import { rand } from "@/utils/probability-utils";
 import { errorText, escapeHtml } from "@/utils/string-utils";
 
 const dialogId = "statesEditor" as const;
-const LEGEND_NAME = "States"; // the legend box this editor toggles
 const position = { my: "right top", at: "right-10 top+10", of: "svg" };
+
 let filterState: { search: string };
-let development: (number | undefined)[] = []; // the people's average by state, as the table was last built
-
-/** The people's average development; a dash where nobody lives */
-const renderDevelopmentCell = (level: number | undefined): string =>
-  level === undefined
-    ? `<div class="placeholder" data-col="development"></div>`
-    : `<div data-tip="${developmentTip(level)}" data-col="development">${rn(level)}</div>`;
-
-/** Taxes as a percent of product; null for the neutral lands or before an economy run */
-const taxBurden = (s: State): number | null => {
-  const accounts = s.i ? Accounts.ofState(s.i) : null;
-  return accounts?.product ? (accounts.taxes / accounts.product) * 100 : null;
-};
+let development: (number | undefined)[] = [];
 
 const columns: EditorColumn<State>[] = [
   { key: "color", width: "1.2em", permanent: true },
@@ -96,7 +87,7 @@ const columns: EditorColumn<State>[] = [
   {
     key: "capital",
     label: t("Capital"),
-    width: "7em",
+    width: "10em",
     sortBy: s => (s.i ? pack.burgs[s.capital]?.name || "" : ""),
     sortType: "alpha"
   },
@@ -157,7 +148,10 @@ const columns: EditorColumn<State>[] = [
     hidden: true,
     mobileHidden: true,
     tip: sentences(t("Tax burden: the taxes' share of the product"), EconomyTerms.openValue()),
-    sortBy: s => taxBurden(s) ?? -1
+    sortBy: s => {
+      const accounts = s.i ? Accounts.ofState(s.i) : null;
+      return accounts?.product ? (accounts.taxes / accounts.product) * 100 : -1;
+    }
   },
   {
     key: "corruption",
@@ -255,6 +249,7 @@ const columns: EditorColumn<State>[] = [
 const CSV_COLUMNS = [
   "Id",
   "State",
+  "Meaning",
   "Full Name",
   "Form",
   "Color",
@@ -355,12 +350,10 @@ function renderDialog(): void {
         <button id="statesRandomize" data-tip="${t("Randomize states Expansion value and re-calculate states and provinces")}" class="icon-shuffle"></button>
         <button id="statesRecalculate" data-tip="${t("Recalculate states based on current values of growth-related attributes")}" class="icon-retweet"></button>
         <div data-tip="${t("Allow states neutral distance, expansion and type changes to take an immediate effect")}" style="display: inline-block">
-          <input id="statesAutoChange" class="checkbox" type="checkbox" />
-          <label for="statesAutoChange" class="checkbox-label"><i>${t("auto-apply changes")}</i></label>
+          ${checkbox("statesAutoChange", `<i>${t("auto-apply changes")}</i>`)}
         </div>
         <div data-tip="${t("Allow system to change state labels when states data is change")}" style="display: inline-block">
-          <input id="adjustLabels" class="checkbox" type="checkbox" />
-          <label for="adjustLabels" class="checkbox-label"><i>${t("auto-change labels")}</i></label>
+          ${checkbox("adjustLabels", `<i>${t("auto-change labels")}</i>`)}
         </div>
       </div>
 
@@ -409,6 +402,7 @@ function renderDialog(): void {
     if (!row) return; // guards clicks originating in the generated header, which is now a sibling inside this container
     const stateId = Number(row.dataset.id);
     if ($element.tagName === "FILL-BOX") stateChangeFill($element as FillBoxElement);
+    else if (classList.contains("stateForm")) editStateForm(stateId);
     else if (classList.contains("name")) editStateName(stateId);
     else if (classList.contains("coaIcon"))
       void Controllers.EmblemsEditor.open("state", `stateCOA${stateId}`, pack.states[stateId]);
@@ -420,7 +414,7 @@ function renderDialog(): void {
     else if (classList.contains("icon-book")) void Controllers.NotesEditor.open({ type: "state", id: stateId });
     else if (classList.contains("icon-pin")) toggleFog(stateId, classList);
     else if (classList.contains("icon-target"))
-      highlightElement(select("#regions").select(`#state${stateId}`).node() as Element, 4);
+      highlightElement(select(Layers.get("states").find()).select(`#state${stateId}`).node() as Element, 4);
     else if (classList.contains("icon-trash-empty")) stateRemovePrompt(stateId);
     else if (classList.contains("icon-lock") || classList.contains("icon-lock-open"))
       updateLockStatus(stateId, classList);
@@ -458,7 +452,7 @@ function closeStatesEditor(): void {
   if (options.app.mode === "addState") exitAddStateMode();
   statesAnnex.exit();
   Controllers.ColorPicker.close();
-  select("#debug").selectAll(".highlight").remove();
+  select(Layers.get("debug").find()).selectAll(".highlight").remove();
   development = [];
 }
 
@@ -504,7 +498,7 @@ function renderStatesPage(view: TableView<State>): void {
     );
     const accounts = s.i ? Accounts.ofState(s.i) : null;
     const stability = Stability.get(s.i);
-    const burden = taxBurden(s);
+
     const expenses = s.economy.budget;
     const neutrals = s.i ? null : Accounts.ofState(0);
 
@@ -572,7 +566,7 @@ function renderStatesPage(view: TableView<State>): void {
         <div class="stateProduct placeholder" data-col="product"></div>
         <div class="stateWealth placeholder" data-col="wealth"></div>`
         }
-        ${renderDevelopmentCell(development[0])}
+        <div class=${development[0] ? "" : "placeholder"} data-tip="${developmentTip(development[0])}" data-col="development">${development[0] ? rn(development[0]) : ""}</div>
         <select class="cultureType placeholder" data-col="type">${getTypeOptions(0)}</select>
         <div data-col="expansionism">
           <span class="icon-resize-full placeholder"></span>
@@ -590,6 +584,9 @@ function renderStatesPage(view: TableView<State>): void {
 
     const capital = pack.burgs[s.capital].name;
     EmblemRenderer.trigger(`stateCOA${s.i}`, s.coa);
+    const burden = accounts?.product ? (accounts.taxes / accounts.product) * 100 : null;
+    const level = development[s.i];
+
     lines += /* html */ `<div
       class="states"
       data-id=${s.i}
@@ -645,7 +642,7 @@ function renderStatesPage(view: TableView<State>): void {
       <div data-tip="${stability ? sentences(EconomyTerms.stability(), t("Click to open the stability overview")) : EconomyTerms.noData()}" class="stateStability pointer" data-col="stability">${stability ? `${rn(stability.stability * 100)}%` : "—"}</div>
       <div data-tip="${sentences(EconomyTerms.stateProduct(), EconomyTerms.open())}" class="stateEconomy stateProduct pointer" data-col="product">🟡 ${si(accounts?.product ?? 0)}</div>
       <div data-tip="${sentences(EconomyTerms.wealth(), EconomyTerms.open())}" class="stateEconomy stateWealth pointer" data-col="wealth">🟡 ${rn(accounts?.wealth ?? 0, 2)}</div>
-      ${renderDevelopmentCell(development[s.i])}
+      <div class=${level ? "" : "placeholder"} data-tip="${developmentTip(level ?? 0)}" data-col="development">${level ? rn(level) : ""}</div>
       <select data-tip="${sentences(t("State type"), t("Defines growth model"), t("Click to change"))}" class="cultureType" data-col="type">${getTypeOptions(
         s.type
       )}</select>
@@ -737,11 +734,11 @@ function stateHighlightOn(event: Event): void {
 
   const state = Number((event.target as HTMLElement).dataset.id);
   if (options.app.mode || !state) return;
-  highlightOutline(select("#regions").select(`#state${state}`).attr("d"));
+  highlightOutline(select(Layers.get("states").find()).select(`#state${state}`).attr("d"));
 }
 
 function stateHighlightOff(): void {
-  select("#debug")
+  select(Layers.get("debug").find())
     .selectAll(".highlight")
     .each(function () {
       select(this).transition().duration(1000).attr("opacity", 0).remove();
@@ -763,100 +760,79 @@ function stateChangeFill(fillBox: FillBoxElement): void {
 }
 
 function editStateName(state: number): void {
-  renderNameEditor();
-  const stateNameEditorCustomForm = ensureEl<HTMLInputElement>("stateNameEditorCustomForm");
-  const stateNameEditorSelectForm = ensureEl<HTMLSelectElement>("stateNameEditorSelectForm");
-
-  // reset input value and close add mode
-  stateNameEditorCustomForm.value = "";
-  const addModeActive = stateNameEditorCustomForm.style.display === "inline-block";
-  if (addModeActive) {
-    stateNameEditorCustomForm.style.display = "none";
-    stateNameEditorSelectForm.style.display = "inline-block";
-  }
-
   const s = pack.states[state];
-  ensureEl("stateNameEditor").dataset.state = String(state);
-  ensureEl<HTMLInputElement>("stateNameEditorShort").value = s.name || "";
-  applyOption(stateNameEditorSelectForm, s.formName || "");
-  ensureEl<HTMLInputElement>("stateNameEditorFull").value = s.fullName || "";
+  void Controllers.NameEditor.openPlace("state", state, {
+    owner: dialogId,
+    full: state ? { name: s.fullName ?? s.name, edit: () => editStateForm(state) } : undefined,
+    onApply: () => {
+      Layers.draw("labels");
+      refreshStatesEditor();
+    }
+  });
+}
 
-  Dialog.open("stateNameEditor", {
+function editStateForm(state: number): void {
+  renderFormEditor();
+  const s = pack.states[state];
+  const selectForm = ensureEl<HTMLSelectElement>("stateFormEditorSelect");
+  const customForm = ensureEl<HTMLInputElement>("stateFormEditorCustom");
+  const fullInput = ensureEl<HTMLInputElement>("stateFormEditorFull");
+  ensureEl("stateFormEditor").dataset.state = String(state);
+  ensureEl("stateFormEditorName").textContent = s.name;
+  applyOption(selectForm, s.formName || "");
+  fullInput.value = s.fullName || "";
+
+  Dialog.open("stateFormEditor", {
     resizable: false,
-    title: t("Change state name"),
+    title: t("Form and full name"),
     buttons: [
       {
         label: t("Apply"),
         onClick: () => {
-          applyNameChange(s);
-          Dialog.close("stateNameEditor");
+          applyFormChange();
+          Dialog.close("stateFormEditor");
         }
       },
-      { label: t("Cancel"), onClick: () => Dialog.close("stateNameEditor") }
+      { label: t("Cancel"), onClick: () => Dialog.close("stateFormEditor") }
     ],
     position: { my: "center", at: "center", of: "svg" }
   });
 
-  ensureEl("stateNameEditorShortCulture").addEventListener("click", regenerateShortNameCulture);
-  ensureEl("stateNameEditorShortRandom").addEventListener("click", regenerateShortNameRandom);
-  ensureEl("stateNameEditorShortSpeak").addEventListener("click", () =>
-    speak(ensureEl<HTMLInputElement>("stateNameEditorShort").value)
-  );
-  ensureEl("stateNameEditorAddForm").addEventListener("click", addCustomForm);
-  ensureEl("stateNameEditorCustomForm").addEventListener("change", addCustomForm);
-  ensureEl("stateNameEditorFullRegenerate").addEventListener("click", regenerateFullName);
-  ensureEl("stateNameEditorFullSpeak").addEventListener("click", () =>
-    speak(ensureEl<HTMLInputElement>("stateNameEditorFull").value)
-  );
-
-  function regenerateShortNameCulture() {
-    const state = +ensureEl("stateNameEditor").dataset.state!;
-    const culture = pack.states[state].culture;
-    const name = Names.getState(Names.getCultureShort(culture), culture);
-    ensureEl<HTMLInputElement>("stateNameEditorShort").value = name;
-  }
-
-  function regenerateShortNameRandom() {
-    const base = rand(Names.nameBases.length - 1);
-    const name = Names.getState(Names.getBase(base), undefined as unknown as number, base);
-    ensureEl<HTMLInputElement>("stateNameEditorShort").value = name;
-  }
+  ensureEl("stateFormEditorNameEdit").addEventListener("click", () => {
+    applyFormChange(); // the name's dialog shows the full name as it is stored
+    Dialog.close("stateFormEditor");
+    editStateName(state);
+  });
+  ensureEl("stateFormEditorAdd").addEventListener("click", addCustomForm);
+  customForm.addEventListener("change", addCustomForm);
+  ensureEl("stateFormEditorFullRegenerate").addEventListener("click", regenerateFullName);
+  ensureEl("stateFormEditorFullSpeak").addEventListener("click", () => speak(fullInput.value));
 
   function addCustomForm() {
-    const value = stateNameEditorCustomForm.value;
-    const addModeActive = stateNameEditorCustomForm.style.display === "inline-block";
-    stateNameEditorCustomForm.style.display = addModeActive ? "none" : "inline-block";
-    stateNameEditorSelectForm.style.display = addModeActive ? "inline-block" : "none";
-    if (value && addModeActive) applyOption(stateNameEditorSelectForm, value);
-    stateNameEditorCustomForm.value = "";
+    const value = customForm.value;
+    const addModeActive = customForm.style.display === "inline-block";
+    customForm.style.display = addModeActive ? "none" : "inline-block";
+    selectForm.style.display = addModeActive ? "inline-block" : "none";
+    if (value && addModeActive) applyOption(selectForm, value);
+    customForm.value = "";
   }
 
   function regenerateFullName() {
-    const short = ensureEl<HTMLInputElement>("stateNameEditorShort").value;
-    const form = ensureEl<HTMLSelectElement>("stateNameEditorSelectForm").value;
-    ensureEl<HTMLInputElement>("stateNameEditorFull").value = getFullName();
-
-    function getFullName() {
-      if (!form) return short;
-      if (!short && form) return `The ${form}`;
-      const $regen = ensureEl("stateNameEditorFullRegenerate");
-      const tick = +$regen.dataset.tick!;
-      $regen.dataset.tick = String(tick + 1);
-      return tick % 2 ? `${getAdjective(short)} ${form}` : `${form} of ${short}`;
-    }
+    const form = selectForm.value;
+    const $regen = ensureEl("stateFormEditorFullRegenerate");
+    const tick = +$regen.dataset.tick!;
+    $regen.dataset.tick = String(tick + 1);
+    fullInput.value = !form ? s.name : tick % 2 ? `${getAdjective(s.name)} ${form}` : `${form} of ${s.name}`;
   }
 
-  function applyNameChange(s: State) {
-    const name = ensureEl<HTMLInputElement>("stateNameEditorShort").value.trim();
-    const formName = ensureEl<HTMLSelectElement>("stateNameEditorSelectForm").value;
-    const fullName = ensureEl<HTMLInputElement>("stateNameEditorFull").value.trim();
-    const oldFullName = s.fullName;
-    const changed = name !== s.name || formName !== (s.formName ?? "") || fullName !== oldFullName;
+  function applyFormChange() {
+    const formName = selectForm.value;
+    const fullName = fullInput.value.trim();
+    const changed = formName !== (s.formName ?? "") || fullName !== s.fullName;
 
-    if (name && name !== s.name) States.rename(s.i, name);
     if (formName !== (s.formName ?? "")) States.setForm(s.i, formName);
-    if (fullName && fullName !== oldFullName) States.setFullName(s.i, fullName);
-    if (changed && ensureEl<HTMLInputElement>("stateNameEditorUpdateLabel").checked) {
+    if (fullName && fullName !== s.fullName) States.setFullName(s.i, fullName);
+    if (changed && ensureEl<HTMLInputElement>("stateFormEditorUpdateLabel").checked) {
       if (s.label?.text) delete s.label.text;
       Layers.draw("labels");
     }
@@ -864,29 +840,20 @@ function editStateName(state: number): void {
   }
 }
 
-function renderNameEditor(): void {
-  Dialog.destroy("stateNameEditor");
-  const nameEditorHtml = /* html */ `<div id="stateNameEditor" class="dialog" data-state="0">
+function renderFormEditor(): void {
+  Dialog.destroy("stateFormEditor");
+  const formEditorHtml = /* html */ `<div id="stateFormEditor" class="dialog" data-state="0">
+      <style>
+        #stateFormEditor div.label { display: inline-block; width: 5.5em; padding: 0.3em 0; }
+      </style>
       <div>
-        <div data-tip="${t("Short name")}" class="label">${t("Short name")}:</div>
-        <input
-          id="stateNameEditorShort"
-          data-tip="${t("Type to change the short name")}"
-          autocorrect="off"
-          spellcheck="false"
-          style="width: 11em"
-        />
-        <span id="stateNameEditorShortSpeak" data-tip="${sentences(t("Speak the name"), t("You can change voice and language in options"))}" class="speaker">🔊</span>
-        <span
-          id="stateNameEditorShortCulture"
-          data-tip="${t("Generate culture-specific name")}"
-          class="icon-book pointer"
-        ></span>
-        <span id="stateNameEditorShortRandom" data-tip="${t("Generate random name")}" class="icon-globe pointer"></span>
+        <div class="label">${t("Short name")}:</div>
+        <span id="stateFormEditorName"></span>
+        ${nameEditButton("stateFormEditorNameEdit")}
       </div>
       <div data-tip="${t("Select form name")}">
         <div data-tip="${t("Form name")}" class="label">${t("Form name")}:</div>
-        <select id="stateNameEditorSelectForm" style="width: 11em">
+        <select id="stateFormEditorSelect" style="width: 11em">
           <option value="">${t("blank")}</option>
           ${Object.entries(STATE_FORMS)
             .map(
@@ -896,13 +863,13 @@ function renderNameEditor(): void {
             .join("")}
         </select>
         <input
-          id="stateNameEditorCustomForm"
+          id="stateFormEditorCustom"
           placeholder="${t("Enter custom form name")}"
           data-tip="${t("Enter custom form name")}"
           style="display: none; width: 11em"
         />
         <span
-          id="stateNameEditorAddForm"
+          id="stateFormEditorAdd"
           data-tip="${t("Click to add custom state form name to the list")}"
           class="icon-plus pointer"
         ></span>
@@ -910,26 +877,25 @@ function renderNameEditor(): void {
       <div>
         <div data-tip="${t("Full name")}" class="label">${t("Full name")}:</div>
         <input
-          id="stateNameEditorFull"
+          id="stateFormEditorFull"
           data-tip="${t("Type to change the full name")}"
           autocorrect="off"
           spellcheck="false"
           style="width: 11em"
         />
-        <span id="stateNameEditorFullSpeak" data-tip="${sentences(t("Speak the name"), t("You can change voice and language in options"))}" class="speaker">🔊</span>
+        ${speakButton("stateFormEditorFullSpeak")}
         <span
-          id="stateNameEditorFullRegenerate"
+          id="stateFormEditorFullRegenerate"
           data-tip="${t("Click to re-generate full name")}"
           data-tick="0"
           class="icon-arrows-cw pointer"
         ></span>
       </div>
       <div data-tip="${t("Uncheck to not update state label on name change")}" style="padding-block: 0.2em">
-        <input id="stateNameEditorUpdateLabel" class="checkbox" type="checkbox" checked />
-        <label for="stateNameEditorUpdateLabel" class="checkbox-label"><i>${t("Update label on Apply")}</i></label>
+        ${checkbox("stateFormEditorUpdateLabel", `<i>${t("Update label on Apply")}</i>`, "checked")}
       </div>
     </div>`;
-  ensureEl("dialogs").insertAdjacentHTML("beforeend", nameEditorHtml);
+  ensureEl("dialogs").insertAdjacentHTML("beforeend", formEditorHtml);
 }
 
 function changePopulation(stateId: number): void {
@@ -1004,8 +970,14 @@ function stateCapitalZoomIn(state: number): void {
 }
 
 function stateChangeCulture(state: number, line: HTMLElement, value: string): void {
+  const s = pack.states[state];
+  const { base } = pack.cultures[s.culture];
   States.setCulture(state, +value);
   line.dataset.base = String(+value);
+  offerNamesIn([{ type: "state", id: state }], base, () => {
+    refreshStatesEditor();
+    Layers.draw("labels");
+  });
 }
 
 function stateChangeType(state: number, line: HTMLElement, value: string): void {
@@ -1024,7 +996,7 @@ function stateChangeExpansionism(state: number, line: HTMLElement, value: string
 
 function toggleFog(state: number, cl: DOMTokenList): void {
   if (options.app.mode) return;
-  const path = select("#statesBody").select(`#state${state}`).attr("d");
+  const path = select(Layers.get("states").find(document, "statesBody")).select(`#state${state}`).attr("d");
   const id = `focusState${state}`;
   cl.contains("inactive") ? fog(id, path) : unfog(id);
   cl.toggle("inactive");
@@ -1047,10 +1019,10 @@ function stateRemove(stateId: number): void {
   for (const province of pack.states[stateId].provinces || []) removeEmblem("province", province);
   States.remove(stateId);
   closeEntityDialogs();
-  select("#debug").selectAll(".highlight").remove();
+  select(Layers.get("debug").find()).selectAll(".highlight").remove();
 
   Layers.draw("burgIcons", "labels", "military", "borders", "provinces", "states");
-  refreshStatesEditor();
+  refreshEditors(); // this one, and the history and relations, which changed too
 }
 
 function toggleLegend(): void {
@@ -1059,7 +1031,7 @@ function toggleLegend(): void {
       .filter(s => s.i && !s.removed && s.cells)
       .sort((a, b) => (b.area ?? 0) - (a.area ?? 0))
       .map((s): LegendItem => [s.i, s.color ?? "", s.name]);
-  LegendBoxes.toggle(LEGEND_NAME, getItems, t("No states to show"));
+  LegendBoxes.toggle("States", getItems, t("No states to show"));
 }
 
 function togglePercentageMode(): void {
@@ -1123,20 +1095,25 @@ function showStatesChart(): void {
 
   // prepare svg
   const chart = document.createElement("div");
-  chart.innerHTML = /* html */ `<select id="statesTreeType" style="display:block; margin-left:13px; font-size:11px">
+  chart.innerHTML = /* html */ `<style>
+    #statesTree { font-family: "Almendra SC" }
+    #statesTree text { pointer-events: none; user-select: none; stroke: none }
+    #statesTree circle { filter: url(#dropShadow05); stroke: #666666; stroke-width: 1 }
+    #statesTree circle.selected { stroke: #c13119; stroke-width: 2 }
+  </style>
+  <select id="statesTreeType" style="display:block; margin-left:13px; font-size:11px">
     <option value="area" selected>${t("Area")}</option>
     <option value="population">${t("Total population")}</option>
     <option value="rural">${t("Rural population")}</option>
     <option value="urban">${t("Urban population")}</option>
     <option value="burgs">${t("Number of burgs")}</option>
-  </select><div id='statesInfo' class='chartInfo'>&#8205;</div>`;
+  </select><div id='statesInfo' style="text-align: center; font-family: var(--sans-serif); font-style: italic; font-size: 12px">&#8205;</div>`;
 
   const svg = select(chart)
     .insert("svg", "#statesInfo")
     .attr("id", "statesTree")
     .attr("width", size)
     .attr("height", size)
-    .style("font-family", "Almendra SC")
     .attr("text-anchor", "middle")
     .attr("dominant-baseline", "central");
   const graph = svg.append("g").attr("transform", `translate(-50, 0)`);
@@ -1389,8 +1366,7 @@ function openStateMergeDialog(): void {
       s => /* html */ `
       <div data-id="${s.i}" style="cursor:default">
         <input type="radio" name="rulingState" value="${s.i}" />
-        <input id="selectState${s.i}" class="checkbox" type="checkbox" name="statesToMerge" value="${s.i}" />
-        <label for="selectState${s.i}" class="checkbox-label"><fill-box fill="${s.color}" disabled></fill-box>${stateEmblem(s.i)}${s.fullName}</label>
+        ${checkbox(`selectState${s.i}`, `<fill-box fill="${s.color}" disabled></fill-box>${stateEmblem(s.i)}${s.fullName}`, `name="statesToMerge" value="${s.i}"`)}
       </div>
     `
     )
@@ -1400,6 +1376,9 @@ function openStateMergeDialog(): void {
     id: "mergeStates",
     message: /* html */ `
     <form id='mergeStatesForm' style="overflow: hidden; display: flex; flex-direction: column; gap: 1em;">
+      <style>
+        #mergeStatesForm div[data-id].hovered { background-image: linear-gradient(to right, #dedede 100%, #f2f2f2 50%, #fcfcfc 0%) }
+      </style>
       <p style="margin:0">
         ${t("Check the checkbox next to each state you want to merge. Use the radio button to pick the ruling state that will absorb all others (its name, color, and capital will be kept). Hover over a row to highlight the state on the map.")}
       </p>
@@ -1452,7 +1431,7 @@ function openStateMergeDialog(): void {
     if (!Layers.isOn("states")) return;
     const state = Number((event.currentTarget as HTMLElement).dataset.id);
     if (!state) return;
-    const d = select("#regions").select(`#state${state}`).attr("d");
+    const d = select(Layers.get("states").find()).select(`#state${state}`).attr("d");
     if (!d) return;
 
     stateHighlightOff();
@@ -1506,15 +1485,17 @@ function mergeStates(statesToMerge: number[], rulingStateId: number, asProvinces
   closeEntityDialogs();
 
   unfog();
-  select("#debug").selectAll(".highlight").remove();
+  select(Layers.get("debug").find()).selectAll(".highlight").remove();
   Layers.draw("states", "borders", "burgIcons", "labels", "provinces", "military", "emblems");
   if (asProvinces) Layers.show("provinces");
-  refreshStatesEditor();
+  refreshEditors(); // this one, and the history and relations, which changed too
 }
 
 function downloadStatesCsv(): void {
   const { scale, urbanization } = options.map.units.population;
-  const headers = CSV_COLUMNS.map(column => (column === "Area" ? `Area ${getAreaUnit("2")}` : column));
+  const headers = [...CSV_COLUMNS, ...STATE_FIGURES].map(column =>
+    column === "Area" ? `Area ${getAreaUnit("2")}` : column
+  );
   const rows = statesTable.view().all.map(s => {
     const rural = Math.round((s.rural || 0) * scale);
     const urban = Math.round((s.urban || 0) * scale * urbanization.rate);
@@ -1522,6 +1503,7 @@ function downloadStatesCsv(): void {
     return [
       s.i,
       s.name,
+      s.i && s.meaning ? Meanings.write(s.meaning) : "",
       s.i ? s.fullName || "" : "",
       s.i ? s.formName || "" : "",
       s.i ? s.color || "" : "",
@@ -1544,7 +1526,8 @@ function downloadStatesCsv(): void {
       ...EXPENSES.map(expense => (s.i ? s.economy.budget[expense] : "")),
       s.i ? s.economy.budget.corruption || 0 : "",
       s.i ? s.economy.treasury || 0 : "",
-      s.i ? (s.tags || []).join(";") : ""
+      s.i ? (s.tags || []).join(";") : "",
+      ...getStateFigures(s.i)
     ];
   });
 
@@ -1557,13 +1540,18 @@ async function uploadStatesCsv(text: string): Promise<void> {
   const find = (id: number) => (pack.states[id]?.removed ? undefined : pack.states[id]);
   const updated = await Controllers.CsvUpload.update(
     text,
-    CSV_COLUMNS,
-    { find, units: ["Area"], text: ["State", "Full Name", "Form", "Tags"] },
+    [...CSV_COLUMNS, ...STATE_FIGURES],
+    { find, units: ["Area"], text: ["State", "Meaning", "Full Name", "Form", "Tags"] },
     (id, row) => {
       const state = find(id)!;
       const fullName = state.fullName; // a new name or form rebuilds it, so an unchanged cell must not restore the old one
-      row.apply("State", name => States.rename(id, name), state.name);
       if (id) {
+        row.apply(
+          "Culture",
+          name => States.setCulture(id, Csv.byName(pack.cultures, name).i),
+          pack.cultures[state.culture]?.name
+        );
+        row.named("State", "state", state); // in the culture set above
         row.apply("Form", form => States.setForm(id, form), state.formName);
         row.apply("Full Name", name => States.setFullName(id, name), fullName);
         row.apply("Color", color => States.recolor(id, color), state.color); // recolor rejects hatched fills, so keep them when unchanged
@@ -1571,11 +1559,6 @@ async function uploadStatesCsv(text: string): Promise<void> {
           "Capital",
           name => Burgs.setCapital(Csv.byName(pack.burgs, name, burg => burg.state === id).i),
           pack.burgs[state.capital]?.name
-        );
-        row.apply(
-          "Culture",
-          name => States.setCulture(id, Csv.byName(pack.cultures, name).i),
-          pack.cultures[state.culture]?.name
         );
         row.apply("Type", type => States.setType(id, type), state.type);
         row.apply("Expansionism", value => States.setExpansionism(id, +value), state.expansionism);
@@ -1609,7 +1592,9 @@ async function uploadStatesCsv(text: string): Promise<void> {
         );
         row.assign("Tags", tags => States.setTags(id, tags), (state.tags ?? []).join(";"));
       } else {
+        row.apply("State", name => States.rename(id, name), state.name);
         for (const column of [
+          "Meaning",
           "Full Name",
           "Form",
           "Color",

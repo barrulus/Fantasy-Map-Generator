@@ -1,9 +1,11 @@
 // Update an old map file to the current version
 
+import Alea from "alea";
 import { extent, min, select } from "d3";
 import { IconPictures } from "@/controllers/icon-picker/pictures";
 import { isDrawable } from "@/controllers/political/emblems/drawability";
 import { DEFAULT_DEVELOPMENT } from "@/data/development";
+import { NAME_BASES } from "@/data/name-bases";
 import { AddedLabels } from "@/model/annotations/added-labels";
 import { type Label, type LabelNameMode, Labels } from "@/model/annotations/labels-generator";
 import { type Measurer, Measurers, type MeasurerType } from "@/model/annotations/measurers-generator";
@@ -35,9 +37,14 @@ import { noFinance, type State, type StateFinance, States } from "@/model/politi
 import { Zones } from "@/model/political/zones-generator";
 import { Cultures } from "@/model/society/cultures-generator";
 import { Development } from "@/model/society/development-generator";
+import { NameBases } from "@/model/society/names/name-bases";
+import { Names } from "@/model/society/names/names-generator";
+import { Toponyms } from "@/model/society/names/toponyms-generator";
 import { Religions } from "@/model/society/religions-generator";
-import type { Marker } from "@/model/story/markers-generator";
-import { getDefaultMarkerName, Markers } from "@/model/story/markers-generator";
+import { Dates } from "@/model/story/dates";
+import { Events } from "@/model/story/events";
+import { History } from "@/model/story/history-generator";
+import { getDefaultMarkerName, type Marker, Markers } from "@/model/story/markers-generator";
 import { Notes } from "@/model/story/notes";
 import { Styles } from "@/model/styles/styles";
 import { getHeightUnitRatio, heightToMeters } from "@/model/units";
@@ -54,6 +61,7 @@ import {
   type LegacySvg,
   labelGroupFromLegacy,
   lakeGroupFromSvg,
+  legacyGroupId,
   migrateStyles,
   normalizeStyles,
   restoreStrippedLayerStyles,
@@ -77,13 +85,6 @@ import { rw } from "@/utils/probability-utils";
 import { parseTransform, safeParseJSON } from "@/utils/string-utils";
 
 // Update an old map file to the current version
-
-type LegacyBurgGroup = Omit<MapData["burgs"]["groups"][number], "biomes" | "states" | "cultures" | "religions"> & {
-  biomes?: number[] | string;
-  states?: number[] | string;
-  cultures?: number[] | string;
-  religions?: number[] | string;
-};
 
 const LEGACY_LAYER_IDS: Record<string, LayerId> = {
   toggleTexture: "texture",
@@ -139,6 +140,9 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
   const noteRenames = new Map<string, string>(); // legacy element id -> the id the element has now
   type LegacyReliefIcon = { icon: string; x: number; y: number; s: number };
   let extractedRelief: LegacyReliefIcon[] | null = null; // read by the 1.154 relief step
+
+  // v1.160.0 reworked name bases. This must run before older migrations that name things
+  if (isOlderThan("1.160.0")) await migrateLegacyNameBases(data);
 
   if (isOlderThan("1.139.0")) {
     // v1.139.0 moved biomes data from the legacy pipe-delimited format to pack.biomes.
@@ -221,7 +225,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     for (const state of pack.states) state.economy ??= noFinance();
     pack.cells.development = new Uint8Array(0);
     States.collectStatistics();
-    States.generateCampaigns();
+    States.generatePastWars();
     States.generateDiplomacy();
     States.defineStateForms();
     Provinces.generate();
@@ -399,7 +403,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
         const e = this.getPointAtLength(0);
         const source = Pack.findCell(s.x, s.y)!;
         const mouth = Pack.findCell(e.x, e.y)!;
-        const name = Rivers.getName(mouth);
+        const name = Names.getCulture(pack.cells.culture[mouth]);
         const type = length < 25 ? rw({ Creek: 9, River: 3, Brook: 3, Stream: 1 }) : "River";
         pack.rivers.push({
           i,
@@ -422,7 +426,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
 
   if (isOlderThan("1.3.0")) {
     // v1.3 added campaings data for all states
-    States.generateCampaigns();
+    States.generatePastWars();
 
     // v1.3 added militry layer
     selectInSvg("#viewbox")
@@ -1565,7 +1569,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     function recoverLayersState(): LayersState {
       // legacy maps can hide layers with the `display` presentation attribute
       for (const layer of Layers.all) {
-        const el = findInSvg<SVGGElement>(layer.elementId);
+        const el = findInSvg<SVGGElement>(legacyGroupId(layer));
         if (el?.getAttribute("display") !== "none") continue;
         el.removeAttribute("display");
         el.style.display = "none";
@@ -1617,8 +1621,8 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
         Array.from(svg.querySelectorAll("#viewbox > *, #map > g"), (node, index) => [node.id, index])
       );
       const order = Layers.all
-        .filter(layer => positions.has(layer.elementId))
-        .sort((a, b) => positions.get(a.elementId)! - positions.get(b.elementId)!)
+        .filter(layer => positions.has(legacyGroupId(layer)))
+        .sort((a, b) => positions.get(legacyGroupId(a))! - positions.get(legacyGroupId(b))!)
         .map(layer => layer.id);
 
       return { order, active };
@@ -1629,7 +1633,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     // Old maps can have duplicate groups
     const groups = new Set<SVGGElement>();
     for (const layer of Layers.all) {
-      for (const group of svg.querySelectorAll<SVGGElement>(`#map g#${layer.elementId}`)) {
+      for (const group of svg.querySelectorAll<SVGGElement>(`#map g#${legacyGroupId(layer)}`)) {
         groups.add(group);
         for (const child of group.querySelectorAll<SVGGElement>("g[id]")) groups.add(child);
       }
@@ -1647,7 +1651,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
 
     const declared = new Set<string>();
     for (const layer of Layers.all) {
-      declared.add(layer.elementId);
+      declared.add(legacyGroupId(layer));
       for (const child of layer.children) declared.add(child.id);
       for (const id of LEGACY_LAYER_CHILDREN[layer.id] ?? []) declared.add(id);
     }
@@ -1885,7 +1889,9 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
       } else if (feature.type === "lake" && !lakeSubtypes.has(feature.subtype)) {
         feature.subtype = "freshwater"; // the old lake editor wrote custom group names into the subtype
       }
-      if (!feature.name) feature.name = Features.getName(feature); // islands and oceans were nameless before
+      if (feature.name) continue; // islands and oceans were nameless before
+      const culture = pack.cultures[pack.cells.culture[feature.shoreline?.[0] || feature.firstCell]];
+      feature.name = feature.type === "ocean" || !culture ? Toponyms.sea(feature).name : Names.getStem(culture.base);
     }
 
     // custom lake groups lived only in the svg; the styles record now keeps them under lakes.groups
@@ -2366,6 +2372,125 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     }
     migrateEconomyRun();
   }
+
+  if (isOlderThan("1.159.0")) {
+    // v1.159.0 keeps wars, alliances and vassalages as events and retires the Relations history
+    migrateHistory();
+    function migrateHistory(): void {
+      const { year } = options.map.lore.calendar;
+      const random = Alea(`${options.map.seed}:history:update`);
+      const states = (pack.states ?? []) as (State & { campaigns?: LegacyCampaign[] })[];
+      const living = states.filter(state => state.i && !state.removed);
+      const age = () => Math.max(1, Math.round(5 + random() * 60));
+
+      const campaigns = new Map<string, LegacyCampaign>();
+      for (const state of states) {
+        for (const campaign of state.campaigns ?? []) {
+          const key = [campaign.name, campaign.start, campaign.attacker, campaign.defender].join("|");
+          if (!campaigns.has(key)) campaigns.set(key, campaign);
+        }
+        delete state.campaigns;
+      }
+      const isLiving = (id: number) => Boolean(id && states[id] && !states[id].removed);
+      const relation = (a: number, b: number) => (isLiving(a) && isLiving(b) ? states[a].diplomacy?.[b] : undefined);
+
+      const past = [...campaigns.values()]
+        .filter(campaign => campaign.end !== undefined)
+        .sort((a, b) => a.start - b.start || a.name.localeCompare(b.name) || a.attacker - b.attacker);
+      const kept = History.pick(past, History.sampleSize(living.length), random).sort((a, b) => a.start - b.start);
+      const ongoing = [...campaigns.values()].filter(campaign => campaign.end === undefined);
+
+      for (const campaign of [...kept, ...ongoing]) {
+        const { name, start, attacker, defender } = campaign;
+        // old versions left a war going on after peace: one whose leaders are no longer at war is over by now
+        const over = campaign.end === undefined && relation(attacker, defender) !== "Enemy";
+        const end = over ? year : campaign.end;
+        const attackers = [attacker];
+        const defenders = defender ? [defender] : [];
+        if (end === undefined && defender)
+          for (const state of living) {
+            if (state.i === attacker || state.i === defender) continue;
+            const [againstAttacker, againstDefender] = [relation(state.i, attacker), relation(state.i, defender)];
+            if (againstAttacker === "Enemy" && againstDefender !== "Enemy") defenders.push(state.i);
+            if (againstDefender === "Enemy" && againstAttacker !== "Enemy") attackers.push(state.i);
+          }
+        Events.add({
+          type: "war",
+          name,
+          start: Dates.ofYear(start),
+          ...(end !== undefined && { end: Dates.ofYear(Math.max(end, start)) }),
+          attackers,
+          defenders,
+          tags: ["war"],
+          auto: true
+        });
+      }
+
+      for (const state of living) {
+        state.diplomacy?.forEach((value, other) => {
+          if (other <= state.i && value !== "Vassal") return;
+          const atWar = Events.list({ type: "war", ongoing: true, state: state.i, against: other }).length > 0;
+          if (value === "Enemy" && !atWar && isLiving(other)) {
+            Events.add({
+              type: "war",
+              name: Events.pairName(state.i, other, "War"),
+              start: Dates.ofYear(year - age()),
+              attackers: [state.i],
+              defenders: [other],
+              tags: ["war"],
+              auto: true
+            });
+          }
+          const held = Events.list({ type: "vassalage", ongoing: true }).some(
+            event => event.vassal === state.i && event.suzerain === other
+          );
+          if (value === "Vassal" && isLiving(other) && !held)
+            Events.add({
+              type: "vassalage",
+              name: `${state.name} under ${states[other].name}`,
+              start: Dates.ofYear(year - age()),
+              suzerain: other,
+              vassal: state.i,
+              tags: ["vassalage"],
+              auto: true
+            });
+        });
+      }
+
+      const chronicle = (states[0]?.diplomacy ?? []) as unknown[];
+      const entries = chronicle.filter((entry): entry is string[] => Array.isArray(entry) && entry.length > 0);
+      if (entries.length) {
+        const escapeText = (text: string) =>
+          String(text)
+            .replace(/&(?!#?\w+;)/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+        const note = entries
+          .map(
+            ([title, ...lines]) =>
+              `<p><b>${escapeText(title)}</b>${lines.map(line => `<br>${escapeText(line)}`).join("")}</p>`
+          )
+          .join("");
+        const present = Dates.ofYear(year);
+        Events.add({
+          type: "custom",
+          name: "Relations history",
+          start: present,
+          end: present,
+          tags: ["relations"],
+          note
+        });
+      }
+      if (states[0]) delete states[0].diplomacy;
+    }
+
+    // v1.160.0 moves Armoria API off the retired armoria.vercel.app host
+    for (const icon of CustomIcons.all) {
+      if (icon.kind !== "image") continue;
+      const content = Armoria.migrateLink(icon.content);
+      if (content !== icon.content) CustomIcons.update(icon.id, { content });
+    }
+  }
 }
 
 // rendered for the geometry the steps measure, in a shadow root so its ids never meet the live map's
@@ -2377,6 +2502,43 @@ function parseLegacySvg(markup: string): ShadowRoot {
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = markup;
   return root;
+}
+
+const LEGACY_BASES = 43; // how many bases shipped before v1.160.0
+/** v1.160.0 keeps the edited and custom name bases in `options.map.nameBases` under stable ids */
+export async function migrateLegacyNameBases(data: string[]): Promise<void> {
+  const legacy = NAME_BASES.slice(0, LEGACY_BASES).map(({ id }) => id);
+  const taken = NAME_BASES.map(({ id }) => id);
+
+  const stored = data[31] ? splitLegacyBases(data[31]) : [];
+  const ids = stored.map(([name, min, max, doubled, , names = ""], index) => {
+    if (names.split(",").length <= 2 && legacy[index]) return legacy[index];
+    const id = NameBases.uniqueId(
+      name,
+      taken.filter(id => id !== legacy[index]) // a shipped base edited in its place
+    );
+    taken.push(id);
+    NameBases.add(NameBases.compose(id, name, [+min, +max], names ? names.split(",") : [], doubled));
+    return id;
+  });
+
+  for (const culture of (pack.cultures ?? []) as { base: string | number }[])
+    if (typeof culture?.base === "number") culture.base = (data[31] ? ids : legacy)[culture.base] ?? legacy[0];
+  await NameBases.loadUsed();
+}
+
+// the record never escaped its "/" separator: a slash typed into a field splits a base, so pieces are joined back to six fields
+function splitLegacyBases(record: string): string[][] {
+  const bases: string[][] = [];
+  let piece: string | null = null;
+  for (const part of record.split("/")) {
+    piece = piece === null ? part : `${piece}/${part}`;
+    if (piece.split("|").length < 6) continue;
+    bases.push(piece.split("|"));
+    piece = null;
+  }
+  if (piece !== null) bases.push(piece.split("|"));
+  return bases;
 }
 
 export function migrateLegacySettings(mapVersion: string, data: string[]): void {
@@ -2551,7 +2713,8 @@ export function migrateLegacySettings(mapVersion: string, data: string[]): void 
     for (const unit of migrated.military.units) {
       if (!unit || typeof unit !== "object") continue;
       if (!unit.icon) unit.icon = icons[unit.type] ?? "⚔️";
-      if (unit.power === undefined) unit.power = unit.crew;
+      const old = unit as { power?: number; crew: number; attack?: number }; // a single power, split into traits on restore
+      if (old.power === undefined && old.attack === undefined) old.power = old.crew;
     }
   }
 
@@ -2566,4 +2729,19 @@ export function migrateLegacySettings(mapVersion: string, data: string[]): void 
     const count = counts.find(count => rn(Math.sqrt((width * height) / count), 2) === graph?.spacing);
     return count ?? (Array.isArray(graph?.points) && graph.points.length ? graph.points.length : 10000);
   }
+}
+
+type LegacyBurgGroup = Omit<MapData["burgs"]["groups"][number], "biomes" | "states" | "cultures" | "religions"> & {
+  biomes?: number[] | string;
+  states?: number[] | string;
+  cultures?: number[] | string;
+  religions?: number[] | string;
+};
+
+interface LegacyCampaign {
+  name: string;
+  start: number;
+  end?: number;
+  attacker: number;
+  defender: number;
 }

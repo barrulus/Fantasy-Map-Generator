@@ -1,8 +1,7 @@
 import type { D3ZoomEvent, ZoomView } from "d3";
 import { interpolateZoom, select, zoom, zoomIdentity, zoomTransform } from "d3";
 import { Layers } from "@/renderers/layers";
-import type { ZoomedLayer } from "@/renderers/viewport/viewport";
-import { setViewportTransform, viewport, ZOOM_CURVES, zoomFontSize } from "@/renderers/viewport/viewport";
+import { setViewportTransform, viewport, ZOOMED_LAYERS, zoomFontSize } from "@/renderers/viewport/viewport";
 import { ViewportLayers } from "@/renderers/viewport/viewport-renderer";
 import { ensureEl, findEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
@@ -65,7 +64,7 @@ function handleZoomPerFrame(): void {
   if (didScaleChange) {
     Layers.draw("scaleBar");
     applyControlsScale();
-    if (options.app.performance.viewportRedraw === "continuous") applyZoomFontSize();
+    if (options.app.performance.viewportRedraw === "continuous") applyZoomSizes();
   }
 
   if (didPositionChange) Layers.draw("coordinates");
@@ -111,10 +110,12 @@ export function redrawTracedImage(): void {
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
 }
 
-/** The zoomed layers' font sizes follow the zoom; per frame or once it settles, as the viewport redraw does */
-function applyZoomFontSize(): void {
-  for (const layer of Object.keys(ZOOM_CURVES) as ZoomedLayer[]) {
-    findEl(layer)?.setAttribute("font-size", `${zoomFontSize(layer, viewport.scale)}px`);
+/** The zoomed layers' sizes follow the zoom; per frame or once it settles, as the viewport redraw does */
+function applyZoomSizes(): void {
+  for (const layer of ZOOMED_LAYERS) {
+    Layers.get(layer)
+      .find()
+      ?.setAttribute("font-size", `${zoomFontSize(layer, viewport.scale)}px`);
   }
 }
 
@@ -144,7 +145,8 @@ export function restoreFeatureMaskBounds(root: ParentNode): void {
   }
 }
 
-const CONTROL_CONTAINERS = "#ruler, #debug, #regimentBase, #journeyOverlay";
+const CONTROL_CONTAINERS =
+  '[data-layer="rulers"], [data-layer="debug"], #regimentBase, #rotationControl, #journeyOverlay';
 let controlsRule: CSSStyleRule | null = null;
 
 /** Handles keep screen size: `--px` is a screen pixel in map units; a rule restyles only them */
@@ -158,11 +160,11 @@ function applyControlsScale(): void {
 
 export function invokeActiveZooming(): void {
   updateFeatureMaskBounds();
-  applyZoomFontSize();
+  applyZoomSizes();
   ViewportLayers.renderNow();
 
   if (!options.app.mode && options.app.performance.stateHalos) {
-    const statesHalo = select("#statesHalo");
+    const statesHalo = select(Layers.get("states").find(document, "statesHalo"));
     const desired = styles.states.groups.statesHalo.attrs["stroke-width"] ?? 0;
     const haloSize = rn(desired / viewport.scale ** 0.8, 2);
     statesHalo.attr("stroke-width", haloSize).style("display", haloSize > 0.1 ? "block" : "none");

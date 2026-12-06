@@ -27,11 +27,11 @@ beforeEach(() => {
   document.body.innerHTML = /* html */ `
     <svg id="map">
       <g id="viewbox">
-        <g id="routes">
+        <g id="routes" data-layer="routes">
           <g id="trails"><g id="footpath"><path id="route7"/></g></g>
           <g id="traderoutes"><path id="route9"/></g>
         </g>
-        <g id="armies"><g id="army3"><g id="regiment3-1"><rect id="regimentBox"/></g></g></g>
+        <g id="military" data-layer="military"><g id="army3"><g id="regiment3-1"><rect id="regimentBox"/></g></g></g>
       </g>
       <g id="legend"></g>
     </svg>

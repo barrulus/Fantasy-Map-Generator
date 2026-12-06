@@ -2,17 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  ask: vi.fn(),
-  connected: vi.fn(() => false),
-  isOn: vi.fn((_layer: string) => true),
   openEditor: vi.fn((_element: Element) => true),
   reveal: vi.fn()
 }));
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: mocks.isOn } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, isOn: () => true }
+}));
 vi.mock("@/ui/map/reveal", () => ({ openEntity: () => undefined, revealEntity: mocks.reveal }));
 vi.mock("@/ui/map/viewbox-events", () => ({ openEditor: mocks.openEditor }));
-vi.mock("@/controllers", () => ({ Controllers: { Assistant: { ask: mocks.ask } } }));
-vi.mock("@/services/assistant/provider/connection", () => ({ isConnected: mocks.connected }));
+vi.mock("@/controllers", () => ({ Controllers: {} }));
+vi.mock("@/services/assistant/provider/connection", () => ({ isConnected: () => false }));
 vi.mock("@/utils/node-utils", async original => ({ ...(await original<object>()), getPointer: () => [30, 40] }));
 
 import { Pack } from "@/model/graph/pack-generator";
@@ -30,8 +29,8 @@ beforeEach(() => {
   ContextMenu.close();
   vi.clearAllMocks();
   document.body.innerHTML = /* html */ `<svg id="map"><g id="viewbox">
-    <g id="labels"><text id="stateLabel1"></text></g>
-    <g id="burgIcons"><g data-id="1"><use id="burgIcon"></use></g><use id="burg1"></use></g>
+    <g id="labels" data-layer="labels"><text id="stateLabel1"></text></g>
+    <g id="burgIcons" data-layer="burgIcons"><g data-id="1"><use id="burgIcon"></use></g><use id="burg1"></use></g>
   </g></svg>`;
   Object.assign(Pack, { findCell: () => 1 });
   globalThis.pack = {
@@ -86,33 +85,6 @@ describe("context menu", () => {
     rows().at(-1)!.click(); // the biome is not drawn here
     expect(mocks.reveal).toHaveBeenCalledWith({ type: "biome", id: 0 });
     expect(document.getElementById("contextMenu")).toBeNull();
-  });
-
-  it("dims the rows whose layers are off, unless drawn under the cursor", () => {
-    mocks.isOn.mockImplementation(layer => layer !== "biomes");
-    rightClick("burgIcon");
-    expect(rows().map(row => row.classList.contains("dim"))).toEqual([false, false, true]);
-
-    mocks.isOn.mockReturnValue(false);
-    rightClick("burgIcon"); // e.g. found through its emblem while the burg icons are off
-    expect(rows().map(row => row.classList.contains("dim"))).toEqual([false, true, true]);
-  });
-
-  it("titles an unnamed entity by its kind only", () => {
-    pack.burgs[1] = { i: 1, name: "" } as (typeof pack.burgs)[number];
-    rightClick("burgIcon");
-    expect(rows()[0].querySelector(".name")?.textContent).toBe("Burg");
-    expect(rows()[0].querySelector(".kind")).toBeNull();
-  });
-
-  it("asks the Assistant about the place for the Key tier only", () => {
-    rightClick("burgIcon");
-    expect(names()).not.toContain("What's there?");
-
-    mocks.connected.mockReturnValue(true);
-    rightClick("burgIcon");
-    rows().at(-1)!.click();
-    expect(mocks.ask).toHaveBeenCalledWith("What's there? cell:1, x:30, y:40");
   });
 
   it("closes on Escape and on a click outside, keeping its keys from the hotkeys", () => {

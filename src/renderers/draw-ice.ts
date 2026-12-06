@@ -27,7 +27,7 @@ export const drawIce = (): void => {
  * existing polygons are patched in place so editor listeners on them survive */
 export const redrawIce = (id: number): void => {
   const ice = pack.ice.find((element: Ice) => element.i === id);
-  const group = document.querySelector("#ice");
+  const group = Layers.get("ice").find();
   const polygon = group?.querySelector(`polygon[data-id="${id}"]`);
 
   if (!ice) {
@@ -50,11 +50,11 @@ export const redrawIce = (id: number): void => {
 
 export const removeIce = (): void => {
   scene.invalidate();
-  document.querySelector("#ice")?.replaceChildren();
+  Layers.get("ice").find()?.replaceChildren();
 };
 
 function reconcileIce(context: ViewportRenderContext): void {
-  const group = context.root.querySelector("#ice");
+  const group = Layers.get("ice").find(context.root);
   if (!group) return;
   if (!scene.valid || !Layers.isOn("ice")) return void group.replaceChildren();
 

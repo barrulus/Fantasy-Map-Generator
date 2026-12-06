@@ -3,6 +3,7 @@ import { convertTemperature } from "@/model/units";
 import { Dialog } from "@/ui/dialog/dialog";
 import { tip } from "@/ui/tooltips";
 import { t } from "@/utils/i18n";
+import { ensureEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 import { round } from "@/utils/string-utils";
 
@@ -116,7 +117,7 @@ function open(id: number): void {
   const minT = burgTemp - Math.max(yearSig + delT, 15);
   const maxT = burgTemp + (burgTemp - minT);
 
-  const chartWidth = Math.max(window.innerWidth / 2, 520);
+  const chartWidth = Math.min(640, window.innerWidth - 120);
   const chartHeight = 300;
 
   // drawing starting point from top-left (y = 0) of SVG
@@ -148,9 +149,32 @@ function open(id: number): void {
     tempMax.push([x, yscale(tempAverage + tempDelta) + yOffset]);
   });
 
+  Dialog.destroy("temperatureGraph");
   const graph = document.createElement("div");
+  graph.id = "temperatureGraph";
+  graph.className = "dialog";
+  graph.innerHTML = /* html */ `<style>
+    #temperatureGraph svg {
+      display: block;
+    }
+
+    #temperatureGraph .epgrid line {
+      stroke: lightgrey;
+      stroke-opacity: 0.5;
+      shape-rendering: crispEdges;
+    }
+
+    #temperatureGraph .epgrid path {
+      stroke-width: 0;
+    }
+  </style>`;
+  ensureEl("dialogs").append(graph);
   drawGraph();
-  Dialog.message({ message: graph, title: t("Average temperature in {{- burg}}", { burg: b.name }) });
+  Dialog.open("temperatureGraph", {
+    title: t("Average temperature in {{- burg}}", { burg: b.name }),
+    resizable: false,
+    position: { my: "center", at: "center", of: "svg" }
+  });
 
   function drawGraph(): void {
     const getCurve = (data: [number, number][]): string => round(line().curve(curveBasis)(data) ?? "", 2);
@@ -158,28 +182,28 @@ function open(id: number): void {
     const legendSize = 60;
     const chart = select(graph)
       .append("svg")
-      .attr("width", chartWidth + 120)
+      .attr("width", chartWidth + xOffset + 30)
       .attr("height", chartHeight + yOffset + legendSize);
 
     const legend = chart.append("g");
     const legendY = chartHeight + yOffset + legendSize * 0.8;
-    const legendX = (n: number): number => (chartWidth * n) / 4;
+    const legendX = (n: number): number => xOffset + (chartWidth * (n - 1)) / 3;
     const legendTextX = (n: number): number => legendX(n) + 10;
-    legend.append("circle").attr("cx", legendX(1)).attr("cy", legendY).attr("r", 4).style("fill", "red");
+    legend.append("circle").attr("cx", legendX(1)).attr("cy", legendY).attr("r", 4).attr("fill", "red");
     legend
       .append("text")
       .attr("x", legendTextX(1))
       .attr("y", legendY)
       .attr("alignment-baseline", "central")
       .text(t("Day temperature"));
-    legend.append("circle").attr("cx", legendX(2)).attr("cy", legendY).attr("r", 4).style("fill", "orange");
+    legend.append("circle").attr("cx", legendX(2)).attr("cy", legendY).attr("r", 4).attr("fill", "orange");
     legend
       .append("text")
       .attr("x", legendTextX(2))
       .attr("y", legendY)
       .attr("alignment-baseline", "central")
       .text(t("Mean temperature"));
-    legend.append("circle").attr("cx", legendX(3)).attr("cy", legendY).attr("r", 4).style("fill", "blue");
+    legend.append("circle").attr("cx", legendX(3)).attr("cy", legendY).attr("r", 4).attr("fill", "blue");
     legend
       .append("text")
       .attr("x", legendTextX(3))
@@ -222,7 +246,7 @@ function open(id: number): void {
     axis.append("g").attr("transform", `translate(${xOffset}, ${yOffset})`).call(yAxis);
     axis.select("path.domain").attr("d", `M0.5,0.5 H${chartWidth + 0.5}`);
 
-    const curves = chart.append("g").attr("fill", "none").style("stroke-width", 2.5);
+    const curves = chart.append("g").attr("fill", "none").attr("stroke-width", 2.5);
     curves
       .append("path")
       .attr("d", getCurve(tempMean))

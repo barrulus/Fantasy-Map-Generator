@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { draw: vi.fn(), has: () => true } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, draw: vi.fn(), has: () => true }
+}));
 vi.mock("@/ui/map/zoom", () => ({ invokeActiveZooming: vi.fn() }));
 vi.mock("@/controllers/style/style-preset", () => ({ ensureGroupStyles: vi.fn() }));
 vi.mock("@/services/style-presets", () => ({
@@ -48,6 +50,7 @@ beforeEach(() => {
   vi.mocked(Layers.draw).mockClear();
   document.body.innerHTML = "";
   globalThis.pack = {
+    events: [],
     burgs: [0, { i: 1, name: "Vel", label: { text: "Vel" }, note: "<p>Old</p>" }, { i: 2, name: "Orn" }],
     states: [
       { i: 0, name: "Neutrals" },
@@ -89,14 +92,6 @@ it("prunes a removed burg's deals on apply, restores them on undo, and renews th
   expect(pack.deals).toEqual(deals);
 });
 
-it("remembers the goods an applied proposal changed", () => {
-  const save = vi.spyOn(Options, "save");
-  const proposal = proposeOk([rename(1, "New")]);
-  save.mockClear();
-  expect(apply(proposal, MAP)).toBe(true);
-  expect(save).toHaveBeenCalled();
-});
-
 it("previews a batch with its side effects and leaves the map untouched", () => {
   const map = JSON.stringify(pack);
   const proposal = proposeOk([rename(1, "Saltmere"), rename(2, "Gull")]);
@@ -122,6 +117,39 @@ it("runs the batch on a draft, so even fields a proposal does not record stay un
   expect(pack.zones[0].name).toBe("War");
   expect("deals" in pack).toBe(false);
   expect(proposal.change.map(row => [row.key, row.field, row.after])).toEqual([["zone:1", "name", "Peace"]]);
+});
+
+it("clears what the old name said, and undo restores it", () => {
+  const meaning = { pattern: "owner-generic", tokens: ["~Vela", "town"], origin: "english" };
+  Object.assign(pack.burgs[2] as object, { meaning });
+  const proposal = proposeOk([rename(2, "Gull")]);
+  expect(pack.burgs[2].meaning).toEqual(meaning);
+  expect(apply(proposal, MAP)).toBe(true);
+  expect(pack.burgs[2]).toMatchObject({ name: "Gull" });
+  expect(pack.burgs[2].meaning).toBeUndefined();
+  expect(undo(proposal, MAP)).toBe(true);
+  expect(pack.burgs[2]).toMatchObject({ name: "Orn", meaning });
+});
+
+it("gives a renamed burg a meaning, as one row, and undo restores the old one", () => {
+  const meaning = { pattern: "feature", tokens: ["ford"], origin: "english" };
+  Object.assign(pack.burgs[2] as object, { meaning, culture: 0 });
+  Object.assign(pack, { cultures: [{ i: 0, base: "german" }] });
+  const say = (text: string, key: unknown = "burg:2") => ({ op: "Toponyms.setMeaning", args: [key, text] });
+  const proposal = proposeOk([rename(2, "Gull"), say("owner-generic: ~Eadric, town")]);
+  const after = { pattern: "owner-generic", tokens: ["~Eadric", "town"], origin: "german" };
+  expect(proposal.change.map(row => [row.field, row.before, row.after])).toEqual([
+    ["name", "Orn", "Gull"],
+    ["meaning", meaning, after]
+  ]);
+  expect(apply(proposal, MAP)).toBe(true);
+  expect(pack.burgs[2].meaning).toEqual(after);
+  expect(undo(proposal, MAP)).toBe(true);
+  expect(pack.burgs[2]).toMatchObject({ name: "Orn", meaning });
+
+  expect(propose("Bad", [say("owner-generic: ~Eadric, twon")], 1, MAP)).toContain('"twon" is not a known word');
+  expect(propose("Bad", [say("feature: ford", "state:0")], 1, MAP)).toBe("The name of state:0 has no meaning");
+  expect(propose("Bad", [say("feature: ford", "burg:9")], 1, MAP)).toBe("Entity burg:9 does not exist");
 });
 
 it("records a state's rebuilt full name", () => {
@@ -151,20 +179,16 @@ it("applies and undoes property edits, including a field that was absent", () =>
   expect("hidden" in pack.zones[0]).toBe(false);
 });
 
-it("adds chronicle entries from proposals made side by side, and undoes each alone", () => {
-  const chronicle = [["Old War"]];
-  pack.states[0].diplomacy = chronicle as unknown as string[];
-  const entry = (title: string) => propose(title, [{ op: "States.setChronicleEntry", args: [-1, [title]] }], 1, MAP);
-  const [peace, treaty] = [entry("Peace"), entry("Treaty")] as Proposal[];
-  expect(peace.change).toEqual([
-    { key: "state:0", entity: "State: Neutrals", field: "diplomacy", after: [["Peace"]], append: true }
-  ]);
-  expect(apply(peace, MAP)).toBe(true);
-  expect(apply(treaty, MAP)).toBe(true);
-  expect(chronicle).toEqual([["Old War"], ["Peace"], ["Treaty"]]);
-  expect(undo(peace, MAP)).toBe(true);
-  expect(chronicle).toEqual([["Old War"], ["Treaty"]]);
-  expect(undo(peace, MAP)).toBe(false);
+it("adds an event of the history from a proposal, and undo takes it back", () => {
+  vi.stubGlobal("options", { ...options, map: { ...options.map, lore: { calendar: { year: 120 } } } });
+  pack.events = [];
+  const event = { type: "custom", name: "The long winter", start: "119", end: "120", tags: ["famine"] };
+  const proposal = propose("Winter", [{ op: "Events.add", args: [event] }], 1, MAP) as Proposal;
+  expect(proposal.change).toEqual([expect.objectContaining({ key: "event:0", after: expect.objectContaining(event) })]);
+  expect(apply(proposal, MAP)).toBe(true);
+  expect(pack.events).toMatchObject([event]);
+  expect(undo(proposal, MAP)).toBe(true);
+  expect(pack.events).toEqual([]);
 });
 
 it("refreshes the Population layer when a burg's population changes", () => {

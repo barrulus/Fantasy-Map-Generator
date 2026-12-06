@@ -2,8 +2,6 @@ import { quadtree } from "d3";
 import { Goods } from "@/model/economy/goods-generator";
 import { Routes } from "@/model/economy/routes-generator";
 import { Pack } from "@/model/graph/pack-generator";
-import { Names } from "@/model/society/names-generator";
-import { Population } from "@/model/society/population-generator";
 import { getMixedColor, getRandomColor, requireColor } from "@/utils/color-utils";
 import { FlatQueue } from "@/utils/flat-queue";
 import { isWater } from "@/utils/height-utils";
@@ -11,6 +9,10 @@ import { abbreviate, getAdjective, trimVowels } from "@/utils/language-utils";
 import { log } from "@/utils/logger";
 import { each, gauss, ra, rand, rw } from "@/utils/probability-utils";
 import { requireCode, requireName, requireOneOf, requireOrigins } from "@/utils/validation-utils";
+import { Names } from "./names/names-generator";
+import { Toponyms } from "./names/toponyms-generator";
+import { Population } from "./population-generator";
+
 export interface Religion extends NamedReligion {
   i: number;
   code?: string;
@@ -607,9 +609,9 @@ const types: Record<string, Record<string, number>> = {
 
 const expansionismMap: Record<string, () => number> = {
   Folk: () => 0,
-  Organized: () => gauss(5, 3, 0, 10, 1),
-  Cult: () => gauss(0.5, 0.5, 0, 5, 1),
-  Heresy: () => gauss(1, 0.5, 0, 5, 1)
+  Organized: () => gauss(5, 3, 0.1, 10, 1),
+  Cult: () => gauss(0.5, 0.5, 0.1, 5, 1),
+  Heresy: () => gauss(1, 0.5, 0.1, 5, 1)
 };
 
 /** The culture and the living cultures of its ancestry: they share one folk religion */
@@ -921,7 +923,8 @@ class ReligionsModule {
         continue;
       }
 
-      const folkReligion = religions.find(({ culture, type }) => type === "Folk" && culture === cultureId);
+      const kin = getKinCultures(cultureId);
+      const folkReligion = religions.find(({ culture, type }) => type === "Folk" && kin.has(culture));
       const isFolkBased = folkReligion && cultureId && expansion === "culture" && each(2)(center);
       if (isFolkBased) {
         religions[i] = { ...religion, origins: [folkReligion.i] };
@@ -1064,6 +1067,12 @@ class ReligionsModule {
     return false;
   }
 
+  /** cost grows with the cells a path crosses: the reach is the same share of the map at any cells density */
+  private getMaxExpansionCost(): number {
+    const density = Math.sqrt(10000 / options.map.graph.points);
+    return (pack.cells.i.length / 20) * density * options.generation.cultures.growthRate;
+  }
+
   // growth algorithm to assign cells to religions
   private expandReligions(religions: Religion[]): Uint16Array {
     const { cells } = pack;
@@ -1073,7 +1082,7 @@ class ReligionsModule {
     const cost = new Float32Array(cells.i.length);
 
     // limit cost for organized religions growth
-    const maxExpansionCost = (cells.i.length / 20) * options.generation.cultures.growthRate;
+    const maxExpansionCost = this.getMaxExpansionCost();
 
     religions
       .filter(r => r.i && !r.lock && r.type !== "Folk" && r.type !== "Heresy" && !r.removed)
@@ -1100,7 +1109,7 @@ class ReligionsModule {
         const passageCost = this.getPassageCost(cellId, nextCell);
 
         const cellCost = cultureCost + stateCost + passageCost;
-        const totalCost = p + 10 + cellCost / expansionism;
+        const totalCost = p + 10 + cellCost / Math.max(expansionism, 0.1); // 0 may be set in the editor
         if (totalCost > maxExpansionCost) return;
 
         if (!cost[nextCell] || totalCost < cost[nextCell]) {
@@ -1121,7 +1130,7 @@ class ReligionsModule {
     const { cells } = pack;
     const queue = new FlatQueue<{ e: number; p: number; r: number; b: number }>();
     const cost: number[] = [];
-    const maxExpansionCost = (cells.i.length / 20) * options.generation.cultures.growthRate;
+    const maxExpansionCost = this.getMaxExpansionCost();
     const religionsMap = new Map(religions.map(religion => [religion.i, religion]));
 
     for (const heresy of heresies) {
@@ -1257,7 +1266,7 @@ class ReligionsModule {
       if (cells.religion[r.center] === r.i) return; // in area
       const firstCell = cells.i.find(i => cells.religion[i] === r.i);
       const cultureHome = pack.cultures[r.culture]?.center;
-      if (firstCell)
+      if (firstCell !== undefined)
         r.center = firstCell; // move center, otherwise it's an extinct religion
       else if (r.type === "Folk" && cultureHome) r.center = cultureHome; // reset extinct culture centers
     });
@@ -1471,14 +1480,13 @@ class ReligionsModule {
       return;
     }
     const meaning = this.generateMeaning();
-    const cultureName = Names.getCulture(culture);
-    return `${cultureName}, The ${meaning}`;
+    return `${Names.getCultureDeity(culture)}, The ${meaning}`;
   }
 
   private generateReligionName(variety: string, form: string, deity: string, center: number): [string, string] {
     const { cells, cultures, burgs, states } = pack;
 
-    const random = () => Names.getCulture(cells.culture[center]);
+    const random = () => Names.getCulturePerson(cells.culture[center]);
     const type = rw(types[form]);
     const supreme = deity.split(/[ ,]+/)[0];
     const cultureObj = cultures[cells.culture[center]];
@@ -1489,8 +1497,8 @@ class ReligionsModule {
       const burgId = cells.burg[center];
       const stateId = cells.state[center];
 
-      const base = burgId ? burgs[burgId].name! : states[stateId].name;
-      const name = trimVowels(base.split(/[ ,]+/)[0]);
+      const base = burgId ? Toponyms.nameOf(burgs[burgId]) : stateId ? states[stateId].name : random(); // most burgs have no name yet
+      const name = trimVowels(base.split(/[ ,]+/)[0]).replace(/-$/, ""); // Cheshmeh-ye leaves Cheshmeh
       return adj ? getAdjective(name) : name;
     };
 

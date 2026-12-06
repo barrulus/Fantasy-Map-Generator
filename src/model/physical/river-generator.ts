@@ -6,7 +6,8 @@ import type { Point } from "@/model/graph/voronoi";
 import type { Feature } from "@/model/physical/features-generator";
 import { Features } from "@/model/physical/features-generator";
 import { Lakes } from "@/model/physical/lakes";
-import { Names } from "@/model/society/names-generator";
+import { Toponyms } from "@/model/society/names/toponyms-generator";
+import type { Meaning, Named } from "@/types/names";
 import { FlatQueue } from "@/utils/flat-queue";
 import { replaceWholeWord } from "@/utils/language-utils";
 import { rn } from "@/utils/number-utils";
@@ -31,6 +32,7 @@ export interface River {
   widthFactor: number; // width scaling factor
   sourceWidth: number; // source width in km
   name: string; // river name
+  meaning?: Meaning; // what the name says, kept apart from the name itself
   type: string; // river type
   group: string; // rendering group, a key of styles.rivers.groups
   cells: number[]; // cells forming the river path
@@ -65,8 +67,6 @@ class RiverModule {
       small: { Branch: 1 }
     }
   };
-
-  smallLength: number | null = null;
 
   regenerate(): void {
     this.generate(true, this.getLocked());
@@ -167,7 +167,7 @@ class RiverModule {
     const river = rivers.find(candidate => candidate.i === riverId);
     const source = riverCells[0];
     const mouth = riverCells[riverCells.length - 2];
-    const defaultWidthFactor = rn(1 / (grid.points.length / 10000) ** 0.25, 2);
+    const defaultWidthFactor = this.getDefaultWidthFactor();
     const widthFactor =
       river?.widthFactor || (!parent || parent === riverId ? defaultWidthFactor * 1.2 : defaultWidthFactor);
     const sourceWidth = river?.sourceWidth || this.getSourceWidth(cells.fl[source]);
@@ -182,12 +182,17 @@ class RiverModule {
       // a group the user chose stays
       const isPicked = !river.lock && river.group === this.pickGroup(river.cells ?? []);
       const group = isPicked ? this.pickGroup(riverCells) : river.group;
-      Object.assign(river, { source, length, discharge, width, cells: riverCells, group });
+      // the kept lower course keeps its points, the new upper course runs through cell centers
+      const { cells: oldCells, points: oldPoints } = river;
+      const kept = oldPoints?.length === oldCells.length && new Map(oldCells.map((cell, k) => [cell, oldPoints[k]]));
+      const points = kept
+        ? this.getRiverPoints(riverCells).map((point, k) => kept.get(riverCells[k]) ?? point)
+        : undefined;
+      Object.assign(river, { source, length, discharge, width, cells: riverCells, group, points });
     } else {
       const basin = this.getBasin(parent);
-      const name = this.getName(mouth);
       const type = this.getType({ i: riverId, length, parent } as River);
-      rivers.push({
+      const river: River = {
         i: riverId,
         source,
         mouth,
@@ -199,11 +204,12 @@ class RiverModule {
         parent,
         cells: riverCells,
         basin,
-        name,
+        name: "",
         type,
         group: this.pickGroup(riverCells),
         tags: []
-      });
+      };
+      rivers.push(Object.assign(river, Toponyms.river(river)));
     }
     const tributaries = rivers.filter(candidate => candidate.parent === riverId && candidate.i !== riverId);
     this.unifyGroups([...tributaries, rivers.find(candidate => candidate.i === riverId)!]);
@@ -381,7 +387,7 @@ class RiverModule {
       cells.conf = new Uint16Array(cells.i.length);
       pack.rivers = [];
 
-      const defaultWidthFactor = rn(1 / (options.map.graph.points / 10000) ** 0.25, 2);
+      const defaultWidthFactor = this.getDefaultWidthFactor();
       const mainStemWidthFactor = defaultWidthFactor * 1.2;
 
       for (const key in riversData) {
@@ -465,7 +471,7 @@ class RiverModule {
 
     cells.fl = new Uint16Array(cells.i.length); // water flux array
     cells.r = new Uint16Array(cells.i.length); // rivers array
-    cells.conf = new Uint8Array(cells.i.length); // confluences array
+    cells.conf = new Uint16Array(cells.i.length); // confluences array: holds flux until calculateConfluenceFlux
     let riverNext = Math.max(0, ...locked.map(({ river }) => river.i)) + 1; // generated ids follow the locked ones
 
     const h = this.alterHeights();
@@ -637,14 +643,22 @@ class RiverModule {
     const end = riverCells.at(-1)!;
     if (end < 0 || pack.cells.h[end] < 20) return;
 
+    const owner = pack.rivers.find(river => river.i === pack.cells.r[end]); // the river holding the cell, mostly
+    const flow = owner && this.getFlowAt(owner, end);
+    if (flow) return flow;
     for (const river of pack.rivers) {
-      const index = river.cells?.indexOf(end) ?? -1; // old maps hold rivers without cells
-      if (index === -1 || index === river.cells.length - 1) continue;
-      const anchors = this.getRiverPoints(river.cells, river.points);
-      const [x0, y0] = anchors[Math.max(index - 1, 0)];
-      const [x1, y1] = anchors[index + 1];
-      return [x1 - x0, y1 - y0];
+      const flow = this.getFlowAt(river, end);
+      if (flow) return flow;
     }
+  }
+
+  private getFlowAt(river: River, cell: number): Point | undefined {
+    const index = river.cells?.indexOf(cell) ?? -1; // old maps hold rivers without cells
+    if (index === -1 || index === river.cells.length - 1) return;
+    const anchors = this.getRiverPoints(river.cells, river.points);
+    const [x0, y0] = anchors[Math.max(index - 1, 0)];
+    const [x1, y1] = anchors[index + 1];
+    return [x1 - x0, y1 - y0];
   }
 
   addMeandering(riverCells: number[], riverPoints: Point[] | null = null): [number, number, number][] {
@@ -735,28 +749,31 @@ class RiverModule {
     const rivers = pack.rivers;
     if (!rivers.length) return;
 
+    const smallLength = this.getSmallLength();
+    const byId = this.getRiverIndex();
     for (const river of rivers) {
-      river.parent = this.getParent(river.i);
-      river.basin = this.getBasin(river.i);
-      if (river.lock) continue; // a locked river keeps its name and type
-      river.name = this.getName(river.mouth);
-      river.type = this.getType(river);
+      river.parent = this.getParent(river.i, byId);
+      river.basin = this.getBasin(river.i, byId);
+      if (!river.lock) river.type = this.getType(river, smallLength); // a locked river keeps its name and type
     }
+    Toponyms.nameRivers(rivers);
   }
 
-  getName(cell: number) {
-    return Names.getCulture(pack.cells.culture[cell]);
-  }
-
-  getType({ i, length, parent }: River) {
-    if (this.smallLength === null) {
-      const threshold = Math.ceil(pack.rivers.length * 0.15);
-      this.smallLength = pack.rivers.map(r => r.length || 0).sort((a: number, b: number) => a - b)[threshold];
-    }
-
-    const isSmall: boolean = length < (this.smallLength as number);
+  getType({ i, length, parent }: River, smallLength = this.getSmallLength()) {
+    const isSmall = length < smallLength;
     const isFork = each(3)(i) && parent && parent !== i;
     return rw(this.riverTypes[isFork ? "fork" : "main"][isSmall ? "small" : "big"]);
+  }
+
+  /** rivers are thinner on denser graphs */
+  private getDefaultWidthFactor(): number {
+    return rn(1 / (options.map.graph.points / 10000) ** 0.25, 2);
+  }
+
+  /** rivers shorter than this are the map's small ones */
+  private getSmallLength(): number {
+    const threshold = Math.min(Math.ceil(pack.rivers.length * 0.15), pack.rivers.length - 1);
+    return pack.rivers.map(r => r.length || 0).sort((a, b) => a - b)[threshold];
   }
 
   /** The stock group the whole land course suits */
@@ -800,10 +817,16 @@ class RiverModule {
 
   /** Rename a river; a custom label keeps its pattern when the old name stands in it as a whole word */
   rename(riverId: number, name: string): void {
-    const river = pack.rivers.find(r => r.i === riverId);
-    if (!river) throw new Error(`River ${riverId} does not exist`);
+    this.living(riverId); // before its culture is read
+    this.setName(riverId, { name, meaning: Toponyms.properOf({ type: "river", id: riverId }, name) });
+  }
+
+  /** Rename a river and set what the name says: with no meaning it is a proper name, whatever the old one said */
+  setName(riverId: number, { name, meaning }: Named): void {
+    const river = this.living(riverId);
     const old = river.name;
     river.name = requireName(name);
+    river.meaning = meaning;
     if (river.label?.text) river.label.text = replaceWholeWord(river.label.text, old, river.name) ?? river.label.text;
   }
 
@@ -839,8 +862,10 @@ class RiverModule {
     if (parentId !== riverId && this.chain(parentId).includes(riverId))
       throw new Error(`River ${parentId} flows into river ${riverId} and cannot be its mainstem`);
     river.parent = parentId;
+    const byId = this.getRiverIndex();
     for (const other of pack.rivers)
-      if (other.i === riverId || this.chain(other.i).includes(riverId)) other.basin = this.getBasin(other.i);
+      if (other.i === riverId || this.chain(other.i, byId).includes(riverId))
+        other.basin = this.getBasin(other.i, byId);
   }
 
   /** Set a river's width at its source and how fast it widens downstream; its mouth width follows */
@@ -872,7 +897,7 @@ class RiverModule {
 
     const source = cellIds[0];
     const mouth = parent === riverId ? cellIds[cellIds.length - 1] : cellIds[cellIds.length - 2];
-    const widthFactor = 1.2 * rn(1 / (options.map.graph.points / 10000) ** 0.25, 2);
+    const widthFactor = 1.2 * this.getDefaultWidthFactor();
     const river = {
       i: riverId,
       source,
@@ -885,13 +910,13 @@ class RiverModule {
       parent,
       cells: cellIds,
       basin: this.getBasin(parent),
-      name: this.getName(mouth),
+      name: "",
       type: "River",
       group: this.pickGroup(cellIds),
       tags: []
     } as River;
     this.updateWidth(river);
-    rivers.push(river);
+    rivers.push(Object.assign(river, Toponyms.river(river)));
     this.unifyGroups([river]);
     return riverId;
   }
@@ -910,12 +935,12 @@ class RiverModule {
   }
 
   /** The rivers a river flows into, nearest first */
-  private chain(riverId: number): number[] {
+  private chain(riverId: number, byId = this.getRiverIndex()): number[] {
     const chain: number[] = [];
-    for (let parent = this.getParent(riverId); parent !== riverId && !chain.includes(parent); ) {
+    for (let parent = this.getParent(riverId, byId); parent !== riverId && !chain.includes(parent); ) {
       chain.push(parent);
       riverId = parent;
-      parent = this.getParent(riverId);
+      parent = this.getParent(riverId, byId);
     }
     return chain;
   }
@@ -957,16 +982,14 @@ class RiverModule {
     return m;
   }
 
-  getParent(r: number): number {
-    const idx = this.getRiverIndex();
+  getParent(r: number, idx = this.getRiverIndex()): number {
     const parent = idx.get(r)?.parent;
     if (!parent || parent === r) return r;
     if (!idx.has(parent)) return r;
     return parent;
   }
 
-  getBasin(r: number): number {
-    const idx = this.getRiverIndex();
+  getBasin(r: number, idx = this.getRiverIndex()): number {
     let current = r;
     // Iterative walk with cycle bound (defensive). Max depth = number of rivers.
     for (let step = 0; step <= idx.size; step++) {

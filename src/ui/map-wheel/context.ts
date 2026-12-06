@@ -1,6 +1,7 @@
 import { Controllers } from "@/controllers";
 import type { LabelType } from "@/model/annotations/labels-generator";
 import { Pack } from "@/model/graph/pack-generator";
+import { NameBases } from "@/model/society/names/name-bases";
 import type { LayerId } from "@/renderers/layers";
 import { Layers } from "@/renderers/layers";
 import { zoomTo } from "@/ui/map/zoom";
@@ -527,7 +528,15 @@ function areaSubjects(cellId: number, extents: Extents): WheelSubject[] {
       actions: [
         { label: "Edit cultures", icon: "icon-edit", verb: "open", run: () => void Controllers.CulturesEditor.open() },
         { label: "Charts", icon: "icon-chart-pie", verb: "inspect", run: () => void Controllers.ChartsOverview.open() },
-        { label: "Namesbase", icon: "icon-font", verb: "modify", run: () => void Controllers.NamesbaseEditor.open() }
+        {
+          label: "Namesbase",
+          icon: "icon-font",
+          verb: "modify",
+          run: () =>
+            void Controllers.NamesbaseEditor.open(
+              NameBases.all.findIndex(base => base.id === pack.cultures[cultureId].base)
+            )
+        }
       ]
     });
   }

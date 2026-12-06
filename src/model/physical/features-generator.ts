@@ -3,14 +3,14 @@ import { polygonArea } from "d3";
 import type { CoastlineSettings } from "@/model/physical/coastline-generator";
 import { Coastline } from "@/model/physical/coastline-generator";
 import { Lakes } from "@/model/physical/lakes";
-import { Names } from "@/model/society/names-generator";
+import { Toponyms } from "@/model/society/names/toponyms-generator";
+import type { Meaning, Named } from "@/types/names";
 import { TYPED_ARRAY_MAX } from "@/utils/array-utils";
 import { clipPoly } from "@/utils/common-utils";
 import { isLand, isWater } from "@/utils/height-utils";
 import { log } from "@/utils/logger";
 import { distanceSquared, rn } from "@/utils/number-utils";
 import { connectVertices } from "@/utils/path-utils";
-import { P, ra } from "@/utils/probability-utils";
 import { requireName, requireOneOf } from "@/utils/validation-utils";
 export type FeatureType = "ocean" | "lake" | "island";
 
@@ -33,6 +33,7 @@ export interface Feature {
   flux: number;
   evaporation: number;
   name: string;
+  meaning?: Meaning; // what a feature's name says, kept apart from the name itself
 
   // River related
   inlets?: number[];
@@ -61,7 +62,6 @@ export const OCEAN_SUBTYPES = ["ocean", "sea", "gulf"] as const;
 export const NON_NAVIGABLE_LAKE_SUBTYPES = new Set<string>(["dry", "frozen", "lava"]);
 
 class FeatureModule {
-  private DEEPER_LAND = 3;
   private LANDLOCKED = 2;
   private LAND_COAST = 1;
   private UNMARKED = 0;
@@ -84,18 +84,20 @@ class FeatureModule {
     increment: number;
     limit?: number;
   }) {
-    for (let distance = start, marked = Infinity; marked > 0 && distance !== limit; distance += increment) {
-      marked = 0;
-      const prevDistance = distance - increment;
-      for (let cellId = 0; cellId < neighbors.length; cellId++) {
-        if (distanceField[cellId] !== prevDistance) continue;
+    let frontier: number[] = [];
+    for (let cellId = 0; cellId < neighbors.length; cellId++)
+      if (distanceField[cellId] === start - increment) frontier.push(cellId);
 
+    for (let distance = start; frontier.length && distance !== limit; distance += increment) {
+      const marked: number[] = [];
+      for (const cellId of frontier) {
         for (const neighborId of neighbors[cellId]) {
           if (distanceField[neighborId] !== this.UNMARKED) continue;
           distanceField[neighborId] = distance;
-          marked++;
+          marked.push(neighborId);
         }
       }
+      frontier = marked;
     }
   }
 
@@ -139,7 +141,7 @@ class FeatureModule {
       const type = land ? "island" : border ? "ocean" : "lake";
       features.push({ i: featureId, land, border, type });
 
-      queue[0] = featureIds.indexOf(this.UNMARKED); // find unmarked cell
+      queue[0] = featureIds.indexOf(this.UNMARKED, firstCell + 1); // cells before firstCell are all marked
     }
 
     // markup deep ocean cells
@@ -298,11 +300,6 @@ class FeatureModule {
             distanceField[cellId] = this.LAND_COAST;
             distanceField[neighborId] = this.WATER_COAST;
             if (!haven[cellId]) defineHaven(cellId);
-          } else if (land && isNeibLand) {
-            if (distanceField[neighborId] === this.UNMARKED && distanceField[cellId] === this.LAND_COAST)
-              distanceField[neighborId] = this.LANDLOCKED;
-            else if (distanceField[cellId] === this.UNMARKED && distanceField[neighborId] === this.LAND_COAST)
-              distanceField[cellId] = this.LANDLOCKED;
           }
 
           if (!featureIds[neighborId] && land === isNeibLand) {
@@ -315,13 +312,13 @@ class FeatureModule {
       }
 
       features.push(addFeature({ firstCell, land, border, featureId, totalCells, cellsArea }));
-      queue[0] = featureIds.indexOf(this.UNMARKED); // find unmarked cell
+      queue[0] = featureIds.indexOf(this.UNMARKED, firstCell + 1); // cells before firstCell are all marked
     }
 
     this.markup({
       distanceField,
       neighbors,
-      start: this.DEEPER_LAND,
+      start: this.LANDLOCKED,
       increment: 1
     }); // markup pack land
     this.markup({
@@ -341,7 +338,15 @@ class FeatureModule {
 
   /** Rename a geographical feature: an island, lake or ocean */
   rename(featureId: number, name: string): void {
-    this.living(featureId).name = requireName(name);
+    this.living(featureId); // before its culture is read
+    this.setName(featureId, { name, meaning: Toponyms.properOf({ type: "feature", id: featureId }, name) });
+  }
+
+  /** Rename a feature and set what the name says: with no meaning it is a proper name, whatever the old one said */
+  setName(featureId: number, { name, meaning }: Named): void {
+    const feature = this.living(featureId);
+    feature.name = requireName(name);
+    feature.meaning = meaning;
   }
 
   /** Set a feature's subtype within its type: a lake's freshwater, salt, dry…, an island's continent, island or isle, an ocean's ocean, sea or gulf. Generators read it on their next run */
@@ -447,99 +452,17 @@ class FeatureModule {
   defineNames() {
     Math.random = Alea(options.map.seed); // the names roll the PRNG, the steps after stay put
     for (const feature of pack.features) {
-      if (feature && !feature.name) feature.name = this.getName(feature);
+      if (!feature || feature.name) continue;
+      const { type, i } = feature;
+      if (type === "ocean") Object.assign(feature, Toponyms.sea(feature));
+      // off a sequence of its own: how a land's or a lake's name is coined moves nothing else
+      else
+        Object.assign(
+          feature,
+          Toponyms.drawFor(type, i, () => Toponyms[type](feature))
+        );
     }
   }
-
-  getName(feature: Feature): string {
-    if (feature.type === "ocean") return this.getOceanName(feature);
-    if (P(0.1)) return ra(ADJECTIVES);
-    const cell = feature.type === "lake" ? feature.shoreline?.[0] || feature.firstCell : feature.firstCell;
-    const culture = pack.cells.culture[cell];
-    return pack.cultures[culture] ? Names.getCulture(culture) : ra(ADJECTIVES); // a loaded map may hold a dropped culture
-  }
-
-  // oceans belong to no culture: an adjective or the map side, the subtype noun is shown separately
-  private getOceanName(feature: Feature) {
-    if (P(0.8)) return ra(ADJECTIVES);
-    const [x, y] = pack.cells.p[feature.firstCell];
-    const { width, height } = options.map.graph;
-    const [dx, dy] = [x / width - 0.5, y / height - 0.5];
-    return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "Western" : "Eastern") : dy < 0 ? "Northern" : "Southern";
-  }
 }
-
-const ADJECTIVES = [
-  "Autumn",
-  "Azure",
-  "Black",
-  "Blue",
-  "Bony",
-  "Boundless",
-  "Broken",
-  "Calm",
-  "Cold",
-  "Crimson",
-  "Deep",
-  "Draconic",
-  "Dreamy",
-  "Echoing",
-  "Emerald",
-  "Endless",
-  "Far",
-  "Forbidden",
-  "Forgotten",
-  "Fortunate",
-  "Frozen",
-  "Glassy",
-  "Glittering",
-  "Golden",
-  "Great",
-  "Green",
-  "Grey",
-  "Icy",
-  "Inner",
-  "Kingly",
-  "Lost",
-  "Misty",
-  "Outer",
-  "Pale",
-  "Pearly",
-  "Reedy",
-  "Red",
-  "Restless",
-  "Roaring",
-  "Ruinous",
-  "Sailing",
-  "Salty",
-  "Sapphire",
-  "Serene",
-  "Serpentine",
-  "Shattered",
-  "Shining",
-  "Shadowy",
-  "Silent",
-  "Sirenic",
-  "Sleeping",
-  "Sorrowful",
-  "Starry",
-  "Still",
-  "Stormy",
-  "Sunlit",
-  "Summer",
-  "Tearful",
-  "Thunderous",
-  "Tidal",
-  "Yellow",
-  "Wandering",
-  "Whispering",
-  "White",
-  "Wide",
-  "Wild",
-  "Windy",
-  "Winter",
-  "Wondrous",
-  "World"
-];
 
 export const Features = new FeatureModule();

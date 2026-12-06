@@ -4,7 +4,13 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { IceEditor } from "@/controllers/physical/ice-editor";
 import type { Ice } from "@/model/physical/ice-generator";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: () => true, show: vi.fn() } }));
+vi.mock("@/renderers/layers", () => ({
+  Layers: {
+    isOn: () => true,
+    show: vi.fn(),
+    get: () => ({ find: (root: ParentNode = document) => root.querySelector("[data-layer=ice]") })
+  }
+}));
 vi.mock("@/ui/dialog/dialog-helpers", () => ({ closeDialogs: vi.fn(), destroyDialog: vi.fn() }));
 vi.mock("@/ui/tooltips", () => ({ clearMainTip: vi.fn(), tip: vi.fn(), loadingTip: vi.fn() }));
 vi.mock("@/ui/map/viewbox-events", () => ({ applyDefaultViewboxEvents: vi.fn() }));
@@ -45,7 +51,7 @@ const drag = (target: Element, from: [number, number], ...to: [number, number][]
 beforeEach(() => {
   document.body.innerHTML = `
     <div id="dialogs"></div>
-    <svg><g id="ice">
+    <svg><g id="ice" data-layer="ice">
       <polygon points="40,40 50,40 50,50 40,50" data-id="1"/>
       <polygon points="60,60 70,60 70,70 60,70" data-id="2"/>
     </g></svg>`;

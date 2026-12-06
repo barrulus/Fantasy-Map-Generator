@@ -4,27 +4,14 @@ import { DEAL_KINDS } from "@/model/economy/deals";
 import { Goods } from "@/model/economy/goods-generator";
 import { Routes } from "@/model/economy/routes-generator";
 import { Stability, type StabilityPart } from "@/model/political/stability";
-import { Names } from "@/model/society/names-generator";
+import { Names } from "@/model/society/names/names-generator";
 import { Population } from "@/model/society/population-generator";
+import { Events } from "@/model/story/events";
 import { requireColor } from "@/utils/color-utils";
 import { FlatQueue } from "@/utils/flat-queue";
 import { getAdjective } from "@/utils/language-utils";
-import { gauss, P, ra, rand, rw } from "@/utils/probability-utils";
+import { gauss, P, pickWeighted, ra, rand, rw } from "@/utils/probability-utils";
 import { requireName } from "@/utils/validation-utils";
-
-/** One of the items, each as likely as its weight; with equal weights the same pick as `ra` */
-function pickWeighted<T>(items: T[], weights: number[]): T | undefined {
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  if (!total) return ra(items);
-  const roll = Math.random() * total;
-  let passed = 0;
-  return (
-    items.find((_, k) => {
-      passed += weights[k];
-      return roll < passed;
-    }) ?? items.at(-1)
-  );
-}
 
 export interface Zone {
   i: number;
@@ -162,12 +149,10 @@ class ZonesModule {
   private addInvasion(usedCells: Uint8Array) {
     const { cells, states } = pack;
 
-    const ongoingConflicts = states
-      .filter(s => s.i && !s.removed && s.campaigns)
-      .flatMap(s => s.campaigns!)
-      .filter(c => !c.end);
+    const ongoingConflicts = Events.list({ type: "war", ongoing: true }).filter(war => war.defenders.length);
     if (!ongoingConflicts.length) return;
-    const { defender, attacker, name: war } = ra(ongoingConflicts);
+    const { attackers, defenders, name: war } = ra(ongoingConflicts);
+    const [attacker, defender] = [attackers[0], defenders[0]];
 
     const borderCells = cells.i.filter(cellId => {
       if (usedCells[cellId]) return false;
@@ -257,7 +242,8 @@ class ZonesModule {
 
     const cellsArray: number[] = [];
     const queue: number[] = [];
-    const borderCellId = cells.i.find(i => inside(i) && atBorder(i));
+    const borderCells = cells.i.filter(i => inside(i) && atBorder(i));
+    const borderCellId = borderCells.length ? ra(borderCells) : undefined; // anywhere on the border, not its first cell
     // away from the neighbor, it rises around the province's capital, or anywhere when that lies outside it
     const capital = risen?.burg?.cell;
     const start =
@@ -339,7 +325,7 @@ class ZonesModule {
         cells.c[i].some(c => cells.religion[c] === religion.i)
     );
     const startCell = ra(targetBorderCells);
-    if (!startCell) return;
+    if (startCell === undefined) return;
 
     const targetReligionId = cells.religion[startCell];
     const proselytismCells: number[] = [];
@@ -667,11 +653,11 @@ class ZonesModule {
   private addEruption(usedCells: Uint8Array) {
     const { cells, markers } = pack;
 
-    const volcanoe = markers.find(m => m.type === "volcanoes" && !usedCells[m.cell]);
+    const volcanoe = ra(markers.filter(m => m.type === "volcanoes" && !usedCells[m.cell]));
     if (!volcanoe) return;
     usedCells[volcanoe.cell] = 1;
 
-    if (volcanoe.note) volcanoe.note = volcanoe.note.replace("Active volcano", "Erupting volcano");
+    if (volcanoe.note) volcanoe.note = volcanoe.note.replace(/^(Dormant|Active) volcano/, "Erupting volcano");
     const name = volcanoe.name ? `${volcanoe.name.replace(" Volcano", "")} Eruption` : "Volcano Eruption";
 
     const cellsArray: number[] = [];

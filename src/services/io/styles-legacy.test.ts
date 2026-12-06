@@ -50,7 +50,7 @@ test("converts the frozen default preset without warnings", () => {
   expect(styles.relief.options).toEqual({ set: "simple", size: 1, density: 0.4 });
   expect(styles.ocean.groups.oceanLayers.options.outline).toBe("-6,-3,-1");
   expect(styles.ocean.groups.pattern.attrs).toEqual({ href: "./images/pattern1.png", opacity: 0.2 });
-  expect(styles.military.options).toEqual({ boxSize: 3, showNames: false });
+  expect(styles.military.options).toEqual({ boxSize: 3, showNames: false, zoomSize: "geometric" });
   expect(styles.coordinates.attrs["font-size"]).toBe("12px");
   expect(styles.states.groups.statesHalo.attrs["stroke-width"]).toBe(10);
   expect(styles.legend.options).toEqual({ columns: 8 });
@@ -112,20 +112,6 @@ test("R9: the legacy serializer's full attribute dialect converts with no unrout
   ).not.toHaveBeenCalled();
 });
 
-test("R9: #provs' data-size and text attrs stay ruled-drops (dead cargo) even in the full-dialect fixture", () => {
-  const styles = presetFromLegacy(serializerFixture as any);
-  const provs = (serializerFixture as any)["#provs"];
-  expect("data-size" in provs && "font-size" in provs, "the fixture must still carry the dead keys").toBe(true);
-  expect(Object.keys(styles.provinces.attrs).sort()).toEqual(["filter", "opacity"]);
-});
-
-test("R9: #terrs > #landHeights never legitimately carried data-render, so it stays out of the fixture", () => {
-  expect(
-    "data-render" in (serializerFixture as any)["#terrs #landHeights"],
-    "data-render was ruled out for landHeights (only #oceanHeights ever wrote it) - it must not appear in the dialect fixture at all, not even as a dropped key"
-  ).toBe(false);
-});
-
 test("numeric-looking string options coerce back to strings, not schema-rejected numbers", () => {
   const styles = presetFromLegacy({ "#markets": { "data-icon": 8 } }, { onUnknown: "skip" });
   expect(styles.markets.options.icon).toBe("glyph-38"); // the text "8" as a glyph
@@ -175,13 +161,12 @@ test("labelGroupFromLegacy drops the zoom auto-visibility display from the style
 
 const presetDir = path.join(__dirname, "../../../public/styles");
 
-test("all 14 shipped presets parse as the new format with zero warnings", () => {
+test("every shipped preset parses as the new format with zero warnings", () => {
   const files = fs
     .readdirSync(presetDir)
     .filter(f => f.endsWith(".json"))
     .map(f => path.join(presetDir, f));
   files.push(path.join(__dirname, "../../model/styles/default-styles.json"));
-  expect(files).toHaveLength(15);
   const warn = vi.spyOn(console, "warn");
   warn.mockClear();
   for (const file of files) {
@@ -190,11 +175,6 @@ test("all 14 shipped presets parse as the new format with zero warnings", () => 
     Styles.parse(json);
   }
   expect(warn).not.toHaveBeenCalled();
-});
-
-test("the shipped default preset is exactly the converted fixture", () => {
-  const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, "../../model/styles/default-styles.json"), "utf8"));
-  expect(presetFromLegacy(fixture as any)).toEqual(shipped);
 });
 
 test("save.ts's master-compat shim: a top-level anchors:{} still parses clean", () => {

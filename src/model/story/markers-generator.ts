@@ -46,8 +46,9 @@ import { Routes } from "@/model/economy/routes-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { Icons } from "@/model/icons";
 import type { Burg } from "@/model/political/burgs-generator";
-import { States } from "@/model/political/states-generator";
-import { Names } from "@/model/society/names-generator";
+import { Names } from "@/model/society/names/names-generator";
+import { Dates } from "@/model/story/dates";
+import { Events, type WarEvent } from "@/model/story/events";
 import { Notes } from "@/model/story/notes";
 import { convertTemperature, getFriendlyHeight } from "@/model/units";
 import type { Good } from "@/types/economy";
@@ -59,20 +60,6 @@ import { rn } from "@/utils/number-utils";
 import { gauss, P, ra, rand, rw } from "@/utils/probability-utils";
 import { capitalize } from "@/utils/string-utils";
 import { requireName, requireOneOf } from "@/utils/validation-utils";
-
-/**
- * Generate a random date within a specified range
- * @param from - Start year (default is 100)
- * @param to - End year (default is 1000)
- * @returns Formatted date string
- */
-const generateDate = (from: number = 100, to: number = 1000): string => {
-  return new Date(rand(from, to), rand(11), rand(1, 28)).toLocaleDateString("en", {
-    year: "numeric",
-    month: "long",
-    day: "numeric"
-  });
-};
 
 /** Fallback for a marker with no generated name: "hot-springs" -> "Hot springs" */
 export function getDefaultMarkerName(type: string | undefined): string {
@@ -121,6 +108,27 @@ type MarkerConfig = {
   weight?: (cell: number) => number;
   add: (marker: Marker, cell: number) => void;
 };
+
+// candidates are land cells picked by terrain or people alone, so their count grows with the cells density
+const AREA_MARKERS = new Set([
+  "volcanoes",
+  "hot-springs",
+  "battlefields",
+  "dungeons",
+  "hill-monsters",
+  "sacred-forests",
+  "sacred-pineries",
+  "sacred-palm-groves",
+  "statues",
+  "ruins",
+  "migration",
+  "mirage",
+  "caves",
+  "rifts",
+  "disturbed-burials",
+  "necropolises",
+  "encounters"
+]);
 
 type MarkerBase = Pick<MarkerConfig, "icon" | "type" | "dx" | "dy" | "px" | "size" | "pin" | "fill" | "stroke">;
 
@@ -187,10 +195,12 @@ class MarkersModule {
   generate() {
     this.resetConfig();
     pack.markers = [];
+    this.occupied = [];
     this.generateTypes();
   }
 
   regenerate() {
+    this.occupied = [];
     pack.markers = pack.markers.filter(({ lock, cell }) => {
       if (!lock) return false;
       this.occupied[cell] = true;
@@ -737,7 +747,8 @@ class MarkersModule {
 
         const candidates = Array.from(list(pack));
         const weights = weight && candidates.map(weight);
-        let quantity = this.getQuantity(candidates, min, each, multiplier);
+        const density = AREA_MARKERS.has(type) ? options.map.graph.points / 10000 : 1;
+        let quantity = this.getQuantity(candidates, min, each * density, multiplier);
         // uncomment for debugging:
         // console.info(`${icon} ${type}: each ${each} of ${candidates.length}, min ${min} candidates. Got ${quantity}`);
 
@@ -803,8 +814,7 @@ class MarkersModule {
       traded[burgId] ??= new Set();
       traded[burgId].add(goodId);
       if (!tariff) continue;
-      const own = Markets.getState(Markets.ofBurg(burgs[burgId]));
-      const key = this.getStatePair(own, Markets.getState(Markets.get(marketId)));
+      const key = this.getStatePair(burgs[burgId]?.state || 0, Markets.getState(Markets.get(marketId)));
       tariffs.set(key, (tariffs.get(key) || 0) + tariff);
     }
     for (const { i, rural } of markets ?? []) {
@@ -1100,12 +1110,13 @@ class MarkersModule {
   private addBattlefield(marker: Marker, cell: number) {
     const { cells, states } = pack;
 
-    const state = states[cells.state[cell]];
-    if (!state.campaigns) state.campaigns = States.generateCampaign(state);
-    const campaign = ra(state.campaigns);
-    const date = generateDate(campaign.start, campaign.end);
+    const present = options.map.lore.calendar.year;
+    const war: WarEvent | undefined = ra(Events.list({ type: "war", state: states[cells.state[cell]].i })); // the same rolls with a war or without
+    const [from, to] = war ? Events.yearsOf(war) : [present - 100, present - 1];
+    const month = rand(1, 12);
+    const date = Dates.format(Dates.write({ year: rand(from, to), month, day: rand(1, 28) }), "long", "en");
     const name = `${Names.getCulture(cells.culture[cell])} Battlefield`;
-    const legend = `A historical battle of the ${campaign.name}. \r\nDate: ${date} ${options.map.lore.calendar.era}.`;
+    const legend = `A historical battle${war ? ` of the ${war.name}` : ""}. \r\nDate: ${date}.`;
     marker.name = name;
     marker.note = legend;
   }
@@ -1297,10 +1308,10 @@ class MarkersModule {
 
   /** Pirates prey on the sea routes between busy markets: the busiest route through the cell */
   private weighPirates(cell: number) {
-    const { cells, routes } = pack;
+    const { cells } = pack;
     let best = 0;
     for (const routeId of new Set(Object.values(cells.routes[cell] ?? {}))) {
-      const points = routes.find(route => route.i === routeId)?.points;
+      const points = Routes.byId(routeId)?.points;
       if (!points?.length) continue;
       best = Math.max(best, this.getMarketTrade(points[0][2]) + this.getMarketTrade(last(points)[2]));
     }
@@ -1432,13 +1443,13 @@ class MarkersModule {
 
   /** The neighbor state a road leads to from the cell that it trades with under the most tariffs */
   private getCustomsBorder(cell: number): { state: number; tariffs: number } | undefined {
-    const { cells, routes } = pack;
+    const { cells } = pack;
     const own = cells.state[cell];
     let border: { state: number; tariffs: number } | undefined;
     for (const [neighbor, routeId] of Object.entries(cells.routes[cell] ?? {})) {
       const state = cells.state[+neighbor];
       if (!own || !state || state === own) continue;
-      if (routes.find(route => route.i === routeId)?.group !== "roads") continue;
+      if (Routes.byId(routeId)?.group !== "roads") continue;
       const tariffs = this.trade.tariffs.get(this.getStatePair(own, state)) || 0;
       if (tariffs > (border?.tariffs ?? 0)) border = { state, tariffs };
     }
@@ -1504,7 +1515,7 @@ class MarkersModule {
     const margin = this.trade.margin[marketId] || 0;
     const richer = (pack.markets ?? []).filter(({ i }) => (this.trade.margin[i] || 0) > margin).length;
     const rank = richer ? "one of the richest" : "the richest";
-    marker.name = `House of ${Names.getCulture(cells.culture[cell])}`;
+    marker.name = `House of ${Names.getCulturePerson(cells.culture[cell])}`;
     marker.note = `A merchant family of ${burg?.name || "the town"}, ${rank} in the land. Its factors buy and sell across the whole market, and a share of every deal ends in its coffers.`;
   }
 
@@ -1587,7 +1598,7 @@ class MarkersModule {
   private listPortals({ burgs }: PackedGraph) {
     return burgs
       .slice(1, Math.ceil(burgs.length / 10) + 1)
-      .filter(({ cell }) => !this.occupied[cell])
+      .filter(({ cell, removed }) => !removed && !this.occupied[cell])
       .map(burg => burg.cell);
   }
 

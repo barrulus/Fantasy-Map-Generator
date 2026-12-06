@@ -16,6 +16,7 @@ import {
 import RgbQuant from "rgbquant";
 import { syncOptionInputs } from "@/app/chrome/tabs/options-tab";
 import { Controllers } from "@/controllers";
+import { HeightmapMoveTool } from "@/controllers/physical/heightmap/heightmap-move-tool";
 import { placeImage } from "@/controllers/physical/image-placement";
 import { POINTS_BY_DENSITY } from "@/data/graph-density";
 import { heightmapTemplates } from "@/data/heightmap-templates";
@@ -37,7 +38,7 @@ import type { HeightmapDraft } from "@/services/io/heightmap-draft";
 import { parseHeightmapDraft, serializeHeightmapDraft } from "@/services/io/heightmap-draft";
 import type { GridGraph } from "@/types/grid-graph";
 import { Dialog } from "@/ui/dialog/dialog";
-import { refreshEditors } from "@/ui/dialog/dialog-helpers";
+import { refreshEditors, showReports } from "@/ui/dialog/dialog-helpers";
 import { dialogState } from "@/ui/dialog/state";
 import { applyGraphSize, fitMapToScreen } from "@/ui/map/canvas";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
@@ -78,7 +79,9 @@ function open(options?: { mode?: string; tool?: string }): void {
   HeightmapGenerator.clearData(); // release the grid pinned by a previous editing session
   restartHistory();
   select<SVGElement, unknown>("#viewbox").selectAll("#heights").remove();
-  select<SVGElement, unknown>("#viewbox").insert("g", "#terrs").attr("id", "heights");
+  select<SVGElement, unknown>("#viewbox")
+    .insert("g", () => Layers.get("heightmap").getEl())
+    .attr("id", "heights");
 
   if (!mode) showModeDialog(tool);
   else enterHeightmapEditMode(mode, tool);
@@ -89,6 +92,76 @@ addToolbarListeners();
 function renderTemplateEditor(): void {
   Dialog.destroy("templateEditor");
   const html = /* html */ `<div id="templateEditor" class="dialog stable">
+      <style>
+        #templateEditor > div {
+          margin: 1px 0;
+        }
+        #templateEditor #templateTools {
+          display: inline-block;
+          margin-bottom: -0.3em;
+        }
+        #templateEditor #templateTools > button {
+          width: 1.8em;
+          height: 1.6em;
+          margin: 1px;
+          padding: 0.1em 0.5em;
+          float: left;
+          font-size: 1.2em;
+          font-family: var(--monospace);
+        }
+        #templateEditor #templateBody > div {
+          border: 1px solid #a3a3a3;
+          border-radius: 1px;
+          background-image: linear-gradient(to right, #ffffff 0%, #fafafa 51%, #ebebeb 100%);
+          margin: 1px 1px;
+          padding: 0.1em 0.2em;
+          height: 1.2em;
+        }
+        #templateEditor #templateBody > div:hover {
+          border-color: #808080;
+          background-image: linear-gradient(to right, #fcfcfc 0%, #ededed 51%, #dedede 100%);
+        }
+        #templateEditor #templateBody > div > div {
+          display: inline-block;
+        }
+        #templateEditor #templateBody > div > span {
+          float: right;
+          margin-inline: 1px;
+        }
+        #templateEditor #templateBody > div > i {
+          float: right;
+        }
+        #templateEditor #templateBody input,
+        #templateEditor #templateBody select {
+          width: 4.5em;
+          height: 1em;
+          border: 0;
+          background-color: #ffffff95;
+          color: #05044d;
+          font-style: italic;
+          font-family: var(--monospace);
+        }
+        #templateEditor #templateBody select {
+          width: 8em;
+          height: 1.4em;
+          cursor: pointer;
+          font-size: 0.9em;
+        }
+        #templateEditor #templateBody .icon-resize-vertical {
+          cursor: row-resize;
+          font-size: 0.9em;
+          color: #555555;
+          margin: 1px 1px;
+          touch-action: none; /* a drag, not a scroll */
+        }
+        #templateEditor #templateBody .icon-check-empty,
+        #templateEditor #templateBody .icon-check {
+          width: 1.1em;
+          cursor: pointer;
+          color: #575957;
+          font-size: 0.9em;
+        }
+      </style>
       <div id="templateTop">
         <i>${t("Select template")}: </i>
         <select id="templateSelect" style="width: 16em" data-prev="templateCustom" data-tip="${t("Select base template")}">
@@ -224,6 +297,37 @@ function renderTemplateEditor(): void {
 function renderImageConverter(): void {
   Dialog.destroy("imageConverter");
   const editorHtml = /* html */ `<div id="imageConverter" class="dialog stable">
+      <style>
+        #heights .selectedCell {
+          stroke-width: 1;
+          stroke: #da3126;
+        }
+        #imageConverter .color-div {
+          width: 3em;
+          height: 1.5em;
+          border: 1px #999 solid;
+          cursor: pointer;
+        }
+        #imageConverter .color-div:hover {
+          border-color: red;
+        }
+        #imageConverter #colorsSelect div {
+          height: 1.7em;
+          display: inline-block;
+          cursor: pointer;
+        }
+        #imageConverter .hoveredColor {
+          box-shadow: 0 0 1px 1px #717171;
+        }
+        #imageConverter .selectedColor {
+          outline: 2px solid #f87b66;
+        }
+        #imageConverter .colorsContainer {
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          gap: 0.2em 0.3em;
+        }
+      </style>
       <div id="convertImageButtons">
         <button id="convertImageLoad" data-tip="${t("Load image to convert")}" class="icon-upload"></button>
         <button
@@ -423,7 +527,7 @@ function showModeDialog(tool?: string): void {
     <p>${t("You can keep the data, but you won't be able to change the coastline.")}</p>
     <p>${t("Try risk mode to change the coastline and keep the data. The data will be restored as much as possible, but it can cause unpredictable errors.")}</p>
     <p>${t("Please {{- save}} before editing the heightmap!", {
-      save: `<span id="modeDialogSave" class="pseudoLink">${t("save the map")}</span>`
+      save: `<span id="modeDialogSave" style="cursor: pointer; text-decoration: underline">${t("save the map")}</span>`
     })}</p>
     <p style="margin-bottom: 0">${t("Check out {{- wiki}} for guidance.", {
       wiki: link("https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Heightmap-customization", t("wiki"))
@@ -468,7 +572,13 @@ function enterHeightmapEditMode(mode: string, tool?: string): void {
     riskBaseHeights = grid.cells.h.slice();
     select<SVGElement, unknown>("#deftemp").selectAll("#land, #water").selectAll("path").remove();
     select<SVGElement, unknown>("#deftemp").select("#featurePaths").selectAll("path").remove();
-    select<SVGElement, unknown>("#viewbox").selectAll("#coastline use, #lakes path, #oceanLayers path").remove();
+    for (const [layer, selector, child] of [
+      ["coastline", "use"],
+      ["lakes", "path"],
+      ["ocean", "path", "oceanLayers"]
+    ] as const)
+      for (const el of Array.from(Layers.get(layer).find(document, child)?.querySelectorAll(selector) ?? []))
+        el.remove();
     filterState.cellType = "all";
   }
   const cellTypeFilterEl = findEl<HTMLSelectElement>("cellTypeFilter");
@@ -534,11 +644,11 @@ function moveCursor(this: SVGElement, event: Event): void {
   if (!pressed) return;
 
   if (pressed.id === "brushLine") {
-    select("#debug").select("line").attr("x2", x).attr("y2", y);
+    select(Layers.get("debug").find()).select("line").attr("x2", x).attr("y2", y);
     return;
   }
 
-  if (pressed.id === "brushFill") {
+  if (pressed.id === "brushFill" || pressed.id === "brushMove") {
     removeCircle();
     return;
   }
@@ -581,10 +691,13 @@ async function finalizeHeightmap(): Promise<void> {
   }
 
   const mode = ensureEl("heightmapEditMode").innerHTML;
+  let regenerated = false; // only a finished erase run has reports to show
 
   try {
-    if (mode === "erase") await regenerateErasedData();
-    else if (mode === "keep") restoreKeptData();
+    if (mode === "erase") {
+      await regenerateErasedData();
+      regenerated = true;
+    } else if (mode === "keep") restoreKeptData();
     else if (mode === "risk") restoreRiskedData();
   } catch (error) {
     // the editor is exited anyway, so the user isn't stuck in it; a Risk edit leaves the map as it was
@@ -598,6 +711,7 @@ async function finalizeHeightmap(): Promise<void> {
   removeDrainage();
   Layers.draw("ocean", "landmass", "lakes", "coastline");
   Layers.set(storedLayers);
+  if (regenerated) showReports();
 }
 
 async function regenerateErasedData(): Promise<void> {
@@ -623,7 +737,7 @@ function restoreRiskedData(): void {
   grid.cells.h = riskBaseHeights!; // the map is consistent again, so a failed edit can roll back to it
   MapRestoration.applyHeights(edited, { erosion: options.app.heightmapEditor.allowErosion });
   refreshEditors();
-  select("#ice").selectAll("*").remove();
+  select(Layers.get("ice").find()).selectAll("*").remove();
 }
 
 // trigger heightmap redraw and history update if at least 1 cell is changed
@@ -742,6 +856,7 @@ function restoreHistory(step: number): void {
   setHistoryButtonsDisabled(edits.n <= 1, edits.n >= edits.length);
   if (edits[edits.n - 1] === undefined) return;
   grid.cells.h = edits[edits.n - 1].slice();
+  HeightmapMoveTool.clear(); // the selection border would sit where the terrain no longer is
   mockHeightmap();
   updateStatistics();
   redrawDerivedViews();
@@ -768,7 +883,42 @@ function openBrushesPanel(): void {
 function renderBrushesPanel(): void {
   Dialog.destroy("brushesPanel");
 
+  const moveButton = /* html */ `<button id="brushMove" data-tip="${t("Move: select an area, then drag it to a new place. Shift + drag selects with a lasso, Alt + drag moves a copy")}">
+        <svg viewBox="0 0 100 100" height="1em" width="1.6em">
+          <path d="M8 8 h54 v54 h-54z" fill="none" stroke="#000" stroke-width="6" stroke-dasharray="12 8" />
+          <path d="M40 40 L92 92 M92 92 h-24 M92 92 v-24" fill="none" stroke="#000" stroke-width="7" />
+        </svg>
+      </button>`;
+
   const html = /* html */ `<div id="brushesPanel" class="dialog stable">
+    <style>
+      #brushesPanel > div {
+        margin: 2px 0;
+      }
+      /* the line tool's line and end point on the map */
+      line#brushCircle {
+        stroke: #373737;
+        stroke-width: 1.5px;
+        stroke-dasharray: 7;
+        stroke-linecap: butt;
+        fill: none;
+      }
+      .lineCircle {
+        r: calc(6 * var(--px));
+        stroke-width: calc(2 * var(--px));
+      }
+      #brushesPanel #brushesButtons > button {
+        padding: 0.3em;
+      }
+      #brushesPanel #brushesButtons svg {
+        pointer-events: none;
+      }
+      #brushesPanel #rescaleLower,
+      #brushesPanel #rescaleHigher,
+      #brushesPanel #rescaleModifier {
+        width: 3.7em;
+      }
+    </style>
     <div id="brushesButtons" style="display: inline-block">
       <button id="brushRaise" data-tip="${t("Raise brush: increase height of cells in radius by Power value")}">
         <svg viewBox="15 15 70 70" height="1em" width="1.6em">
@@ -816,6 +966,7 @@ function renderBrushesPanel(): void {
           <path d="M0 90 L100 10" fill="none" stroke="#000" stroke-width="7"></path>
         </svg>
       </button>
+      ${moveButton}
     </div>
     <div id="brushesSliders" style="display: none">
       <div data-tip="${sentences(t("Change brush size"), t("Shortcut: + to increase; – to decrease"))}">
@@ -838,6 +989,13 @@ function renderBrushesPanel(): void {
       <div data-tip="${t("Change line randomness. Zero makes the line as straight as possible")}">
         <slider-input id="heightmapLineRandomness" min="0" max="100" value="30">
           <div style="width: 5.5em">${t("Randomness")}:</div>
+        </slider-input>
+      </div>
+    </div>
+    <div id="moveSlider" style="display: none">
+      <div data-tip="${t("Rings of cells along the moved area's edge that blend into the ground under them. Zero pastes a hard edge")}">
+        <slider-input id="heightmapMoveFeather" min="0" max="5" value="1">
+          <div style="width: 3.5em">${t("Feather")}:</div>
         </slider-input>
       </div>
     </div>
@@ -928,11 +1086,13 @@ function exitBrushMode(): void {
   applyDefaultViewboxEvents();
   select<SVGSVGElement, unknown>("#map").on("dblclick.zoom", null);
   select<SVGElement, unknown>("#viewbox").on("touchmove mousemove", moveCursor);
-  select("#debug").selectAll("#brushCircle, .lineCircle").remove();
+  select(Layers.get("debug").find()).selectAll("#brushCircle, .lineCircle").remove();
   removeCircle();
+  HeightmapMoveTool.stop();
 
   ensureEl("brushesSliders").style.display = "none";
   ensureEl("lineSlider").style.display = "none";
+  ensureEl("moveSlider").style.display = "none";
 }
 
 function toggleBrushMode(event: Event): void {
@@ -954,6 +1114,12 @@ function toggleBrushMode(event: Event): void {
   if (button.id === "brushLine") {
     ensureEl("lineSlider").style.display = "block";
     select<SVGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", placeLinearFeature);
+  } else if (button.id === "brushMove") {
+    ensureEl("moveSlider").style.display = "block";
+    HeightmapMoveTool.start(heights => {
+      grid.cells.h = heights;
+      updateHeightmap();
+    });
   } else if (button.id === "brushFill") {
     ensureEl("brushesSliders").style.display = "block";
     select<SVGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", applyFillBrush);
@@ -969,12 +1135,18 @@ function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
   const [x, y] = getPointer(event, this);
   const toCell = Grid.findCell(x, y);
 
-  const lineCircle = select("#debug").selectAll(".lineCircle");
+  const lineCircle = select(Layers.get("debug").find()).selectAll(".lineCircle");
   if (!lineCircle.size()) {
     // first click: add 1st control point
-    select("#debug").append("line").attr("id", "brushCircle").attr("x1", x).attr("y1", y).attr("x2", x).attr("y2", y);
+    select(Layers.get("debug").find())
+      .append("line")
+      .attr("id", "brushCircle")
+      .attr("x1", x)
+      .attr("y1", y)
+      .attr("x2", x)
+      .attr("y2", y);
 
-    select("#debug")
+    select(Layers.get("debug").find())
       .append("circle")
       .attr("data-cell", toCell)
       .attr("class", "lineCircle")
@@ -987,7 +1159,7 @@ function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
 
   // second click: execute operation and remove control points
   const fromCell = +lineCircle.attr("data-cell");
-  select("#debug").selectAll("*").remove();
+  select(Layers.get("debug").find()).selectAll("*").remove();
 
   const power = ensureEl<HTMLInputElement>("heightmapLinePower").valueAsNumber;
   if (power === 0) {
@@ -1996,12 +2168,14 @@ function toggleHeightmapPreview(): void {
     existing.remove();
     return;
   }
-  const preview = document.createElement("canvas");
-  preview.id = "preview";
+  ensureEl("optionsContainer").insertAdjacentHTML(
+    "beforebegin",
+    `<canvas id="preview" style="position: absolute; bottom: 1em; left: 1em; cursor: pointer"></canvas>`
+  );
+  const preview = ensureEl<HTMLCanvasElement>("preview");
   const raster = Grid.getRaster();
   preview.width = raster.width;
   preview.height = raster.height;
-  document.body.insertBefore(preview, ensureEl("optionsContainer"));
   preview.addEventListener("mouseover", () => tip(t("Heightmap preview. Click to download a screen-sized image")));
   preview.addEventListener("click", downloadPreview);
   drawHeightmapPreview();

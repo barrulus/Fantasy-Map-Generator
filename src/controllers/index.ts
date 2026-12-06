@@ -4,13 +4,16 @@ import { createRegistry } from "@/utils/registry";
 export const Controllers = createRegistry(
   {
     AiGenerator: () => import("@/controllers/ai-generator").then(m => m.AiGenerator),
-    BattleScreen: () => import("@/controllers/political/military/battle-screen").then(m => m.BattleScreen),
+    BattleScreen: () => import("@/controllers/political/battle/battle-screen").then(m => m.BattleScreen),
     BiomesEditor: () => import("@/controllers/physical/biomes-editor").then(m => m.BiomesEditor),
     BurgCreator: () => import("@/controllers/political/burgs/burg-creator").then(m => m.BurgCreator),
     BurgEditor: () => import("@/controllers/political/burgs/burg-editor").then(m => m.BurgEditor),
     BurgGroupEditor: () => import("@/controllers/political/burgs/burg-group-editor").then(m => m.BurgGroupEditor),
     BurgsOverview: () => import("@/controllers/political/burgs/burgs-overview").then(m => m.BurgsOverview),
     CellInfo: () => import("@/controllers/cell-info").then(m => m.CellInfo),
+    Chronicle: () => import("@/controllers/story/chronicle").then(m => m.Chronicle),
+    ChronicleRecordEditor: () =>
+      import("@/controllers/story/chronicle-record-editor").then(m => m.ChronicleRecordEditor),
     ChartsOverview: () => import("@/controllers/charts-overview").then(m => m.ChartsOverview),
     CoastlineEditor: () => import("@/controllers/physical/coastline-editor").then(m => m.CoastlineEditor),
     ColorPicker: () => import("@/controllers/color-picker").then(m => m.ColorPicker),
@@ -58,7 +61,9 @@ export const Controllers = createRegistry(
     MeasurersEditor: () => import("@/controllers/annotations/measurers-editor").then(m => m.MeasurersEditor),
     MilitaryOverview: () => import("@/controllers/political/military/military-overview").then(m => m.MilitaryOverview),
     Minimap: () => import("@/controllers/minimap").then(m => m.Minimap),
+    NameEditor: () => import("@/controllers/society/name-editor").then(m => m.NameEditor),
     NamesbaseEditor: () => import("@/controllers/society/namesbase-editor").then(m => m.NamesbaseEditor),
+    NamesbasesOverview: () => import("@/controllers/society/namesbases-overview").then(m => m.NamesbasesOverview),
     NotesEditor: () => import("@/controllers/story/notes-editor").then(m => m.NotesEditor),
     Omnibar: () => import("@/controllers/omnibar").then(m => m.Omnibar),
     PaintEditor: () => import("@/controllers/paint-editor").then(m => m.PaintEditor),

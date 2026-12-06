@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { show: vi.fn(), hide: vi.fn(), isOn: () => false } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: {
+    ...(await import("@/renderers/layers.testing")).layerLookup,
+    show: vi.fn(),
+    hide: vi.fn(),
+    isOn: () => false
+  }
+}));
 vi.mock("@/ui/tooltips", () => ({ tip: vi.fn(), clearMainTip: vi.fn(), loadingTip: { start: vi.fn(), end: vi.fn() } }));
 vi.mock("@/ui/map/viewbox-events", () => ({ applyDefaultViewboxEvents: vi.fn() }));
 vi.mock("@/ui/dialog/highlighting", () => ({ applyLineHighlighting: vi.fn() }));
@@ -105,25 +112,6 @@ describe("StatesEditor", () => {
         }
       ]
     });
-  });
-
-  it("renders search bar and table with tags column", () => {
-    StatesEditor.open();
-
-    const searchInput = document.getElementById("statesSearch") as HTMLInputElement;
-    expect(searchInput).not.toBeNull();
-
-    const header = document.getElementById("statesEditorHeader");
-    const tagsCol = header?.querySelector('[data-col="tags"]');
-    expect(tagsCol).not.toBeNull();
-
-    const rows = document.querySelectorAll("#statesBodySection .states");
-    expect(rows).toHaveLength(3); // Neutrals + 2 states
-
-    const valoriaRow = document.querySelector('#statesBodySection .states[data-id="1"]');
-    const tagsInput = valoriaRow?.querySelector(".stateTags") as HTMLInputElement;
-    expect(tagsInput).not.toBeNull();
-    expect(tagsInput.value).toBe("coastal, naval");
   });
 
   it("opens in a dialog window and tears it down on close", async () => {

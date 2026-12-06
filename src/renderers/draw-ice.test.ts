@@ -5,7 +5,12 @@ import type { Ice } from "@/model/physical/ice-generator";
 import { drawIce, redrawIce } from "@/renderers/draw-ice";
 import { viewport } from "@/renderers/viewport/viewport";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: () => true } }));
+vi.mock("@/renderers/layers", () => ({
+  Layers: {
+    isOn: () => true,
+    get: () => ({ find: (root: ParentNode = document) => root.querySelector("[data-layer=ice]") })
+  }
+}));
 
 const iceberg = (i: number, points: [number, number][], offset?: [number, number]): Ice => ({
   type: "iceberg",
@@ -27,7 +32,7 @@ const renderedIds = (): string[] =>
   [...document.querySelectorAll("#ice polygon")].map(polygon => polygon.getAttribute("data-id")!);
 
 beforeEach(() => {
-  document.body.innerHTML = `<svg><g id="ice"></g></svg>`;
+  document.body.innerHTML = `<svg><g id="ice" data-layer="ice"></g></svg>`;
   // viewport globals read by ViewportLayers.getViewport: a 100x100 view at origin, no zoom
   Object.assign(viewport, { scale: 1, x: 0, y: 0, width: 100, height: 100 });
   (globalThis as Record<string, unknown>).pack = { ice: [] };

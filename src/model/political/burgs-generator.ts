@@ -10,14 +10,17 @@ import type { River } from "@/model/physical/river-generator";
 import { Rivers } from "@/model/physical/river-generator";
 import { Emblems } from "@/model/political/emblems-generator";
 import type { Province } from "@/model/political/provinces-generator";
+import type { State } from "@/model/political/states-generator";
 import { Development } from "@/model/society/development-generator";
-import { Names } from "@/model/society/names-generator";
+import { Toponyms } from "@/model/society/names/toponyms-generator";
 import { Population } from "@/model/society/population-generator";
+import { Events } from "@/model/story/events";
 import { createSettlemakerPreview } from "@/services/previews/settlemaker-burg";
 import type { BurgGroup } from "@/types/burg-groups";
 import type { BurgProduction } from "@/types/economy";
 import type { Emblem } from "@/types/emblems";
 import type { IconSet } from "@/types/icons";
+import type { Meaning, Named } from "@/types/names";
 import { log } from "@/utils/logger";
 import { minmax, normalize, rn } from "@/utils/number-utils";
 import { each, gauss, P } from "@/utils/probability-utils";
@@ -39,6 +42,7 @@ export interface Burg {
   state?: number;
   culture?: number;
   name?: string;
+  meaning?: Meaning; // what the name says, kept apart from the name itself
   feature?: number;
   capital?: number;
   lock?: boolean;
@@ -146,6 +150,7 @@ export function nearestBurgId(burgs: { x: number; y: number }[], ids: number[], 
   }
   return best;
 }
+const BURG_STYLES = ["atlas", "illustrated", "watabou"] as const;
 
 // A burg that could become a port on a given water body.
 type PortCandidate = {
@@ -154,6 +159,7 @@ type PortCandidate = {
   portFeatureId: number; // the water/drain feature the port trades on
   landFeature: number; // the landmass the burg sits on
   preferred: boolean; // safe harbour, capital harbour, or river port — promoted unconditionally
+  frozen?: boolean; // icebound coast: a port only where its landmass would have none
 };
 
 class BurgModule {
@@ -165,8 +171,7 @@ class BurgModule {
     // safe harbor is a cell having just one adjacent water cell
     const featurePortCandidates: Record<number, Burg[]> = {};
     for (const burg of burgs) {
-      if (!burg.i || burg.lock) continue;
-      if (burg.flying) continue; // skip flying burgs
+      if (!burg.i || burg.lock || burg.flying) continue;
       delete burg.port; // reset port status
       const cellId = burg.cell;
 
@@ -229,9 +234,9 @@ class BurgModule {
   /** the burg icons (styled subdirectories included) and the port anchors, drawn around the anchor at
    * 10 user units per em, so a `size` of 1 draws the plain circle 1em wide */
   readonly iconSets = [
-    { id: "burgs", group: "Settlements", em: 10, paint: BURG_PAINT },
-    { id: "ports", group: "Settlements", em: 10, paint: BURG_PAINT }
-  ] as const satisfies readonly IconSet[];
+    ...BURG_STYLES.map(style => ({ id: `burgs-${style}` as const, group: "Settlements", em: 10, paint: BURG_PAINT })),
+    { id: "ports" as const, group: "Settlements", em: 10, paint: BURG_PAINT }
+  ] satisfies readonly IconSet[];
 
   generate() {
     const { cells } = pack;
@@ -282,8 +287,8 @@ class BurgModule {
           burgsQuadtree.add([x, y]);
         }
 
-        // reset if all cells were checked
-        if (i === sorted.length - 1) {
+        // reset if all cells were checked and capitals are still missing
+        if (i === sorted.length - 1 && burgs.length <= capitalsNumber) {
           log.warn("Cannot place capitals with current spacing. Trying again with reduced spacing");
           burgsQuadtree = quadtree();
           i = -1;
@@ -297,7 +302,6 @@ class BurgModule {
         burg.i = burgId;
         burg.state = burgId;
         burg.culture = cells.culture[burg.cell];
-        burg.name = Names.getCultureShort(burg.culture);
         burg.feature = cells.f[burg.cell];
         burg.capital = 1;
         burg.skyPort = 1; // capitals double as airroute hubs for the flying islands
@@ -333,7 +337,6 @@ class BurgModule {
 
         const burgId = burgs.length;
         const culture = cells.culture[cell];
-        const name = Names.getCulture(culture);
         const feature = cells.f[cell];
         burgs.push({
           cell,
@@ -342,7 +345,6 @@ class BurgModule {
           i: burgId,
           state: 0,
           culture,
-          name,
           feature,
           capital: 0,
           settlementType: "largePort",
@@ -377,7 +379,6 @@ class BurgModule {
         if (burgsQuadtree.find(x, y, spacing) !== undefined) continue;
 
         const burgId = burgs.length;
-        const name = Names.getCulture(culture);
         const feature = cells.f[cell];
         burgs.push({
           cell,
@@ -386,7 +387,6 @@ class BurgModule {
           i: burgId,
           state: 0,
           culture,
-          name,
           feature,
           capital: 0,
           settlementType: "regionalCenter",
@@ -421,7 +421,6 @@ class BurgModule {
         if (burgsQuadtree.find(x, y, spacing) !== undefined) continue;
 
         const burgId = burgs.length;
-        const name = Names.getCulture(culture);
         const feature = cells.f[cell];
         burgs.push({
           cell,
@@ -430,7 +429,6 @@ class BurgModule {
           i: burgId,
           state: 0,
           culture,
-          name,
           feature,
           capital: 0,
           settlementType: "marketTown"
@@ -464,7 +462,6 @@ class BurgModule {
         if (burgsQuadtree.find(x, y, spacing) !== undefined) continue;
 
         const burgId = burgs.length;
-        const name = Names.getCulture(culture);
         const feature = cells.f[cell];
         burgs.push({
           cell,
@@ -473,7 +470,6 @@ class BurgModule {
           i: burgId,
           state: 0,
           culture,
-          name,
           feature,
           capital: 0,
           settlementType: "largeVillage"
@@ -508,7 +504,6 @@ class BurgModule {
           if (burgsQuadtree.find(x, y, spacing) !== undefined) continue;
 
           const burgId = burgs.length;
-          const name = Names.getCulture(culture);
           const feature = cells.f[cell];
           burgs.push({
             cell,
@@ -517,7 +512,6 @@ class BurgModule {
             i: burgId,
             state: 0,
             culture,
-            name,
             feature,
             capital: 0,
             settlementType: "smallVillage"
@@ -568,7 +562,6 @@ class BurgModule {
           if (burgsQuadtree.find(x, y, minSpacing) !== undefined) continue;
 
           const burgId = burgs.length;
-          const name = Names.getCulture(culture);
           const feature = cells.f[cell];
           burgs.push({
             cell,
@@ -577,13 +570,13 @@ class BurgModule {
             i: burgId,
             state: 0,
             culture,
-            name,
             feature,
             capital: 0,
             settlementType: "hamlet"
           });
           added++;
           cells.burg[cell] = burgId;
+          burgsQuadtree.add([x, y]);
         }
 
         // Compact: drop cells already assigned so the next spacing pass skips them.
@@ -649,7 +642,6 @@ class BurgModule {
           i: burgId,
           state: 0,
           culture,
-          name: Names.getCulture(culture),
           feature: cells.f[cell],
           capital: 0,
           port: 0,
@@ -686,6 +678,7 @@ class BurgModule {
 
     pack.burgs = burgs;
     this.assignPorts();
+    Toponyms.nameBurgs(burgs, "", burg => Boolean(burg.capital)); // states are named after capitals; the rest wait for their groups
 
     function getCapitalsNumber() {
       let number = options.generation.states.limit;
@@ -699,7 +692,10 @@ class BurgModule {
     }
 
     function getTownsNumber() {
-      if (isAutoBurgLimit()) return rn(populatedCells.length / 5 / (grid.points.length / 10000) ** 0.8);
+      if (isAutoBurgLimit()) {
+        const number = rn(populatedCells.length / 5 / (grid.points.length / 10000) ** 0.8);
+        return Math.min(number, Math.floor(populatedCells.length / 2)); // sparse graphs would put a burg in every cell
+      }
       return Math.min(options.generation.burgs.limit, populatedCells.length);
     }
   }
@@ -709,8 +705,7 @@ class BurgModule {
 
     if (port) return "Naval";
 
-    const haven = cells.haven[cellId];
-    if (haven !== undefined && features[cells.f[haven]].type === "lake") return "Lake";
+    if (cells.t[cellId] === 1 && features[cells.f[cells.haven[cellId]]].type === "lake") return "Lake"; // only coastal cells have a haven
 
     if (cells.h[cellId] > 60) return "Highland";
 
@@ -744,7 +739,7 @@ class BurgModule {
 
     // Shift non-port river burgs slightly toward the bank
     for (const burg of burgs) {
-      if (!burg.i || burg.lock || burg.port || !cells.r[burg.cell]) continue;
+      if (!burg.i || burg.lock || burg.port || burg.flying || !cells.r[burg.cell]) continue;
       const [x, y] = this.shiftTowardsRiverBank(burg.cell, riversById);
       burg.x = x;
       burg.y = y;
@@ -763,7 +758,7 @@ class BurgModule {
     };
 
     for (const burg of burgs) {
-      if (!burg.i || burg.lock) continue;
+      if (!burg.i || burg.lock || burg.flying) continue;
       const haven = cells.haven[burg.cell];
       const landFeature = cells.f[burg.cell];
 
@@ -775,14 +770,14 @@ class BurgModule {
         const feature = pack.features[featureId];
         if (!feature || feature.cells <= 1) continue; // no navigable water body
         if (NON_NAVIGABLE_LAKE_SUBTYPES.has(feature.subtype)) continue;
-        if (temp[cells.g[burg.cell]] <= 0) continue; // frozen
+        const frozen = temp[cells.g[burg.cell]] <= 0;
 
         const portFeatureId =
           feature.type === "lake" && feature.outlet
             ? (Rivers.resolveLakeDrainFeature(featureId) ?? featureId)
             : featureId;
-        const preferred = (harbor && Boolean(burg.capital)) || harbor === 1; // safe harbour or capital
-        addCandidate({ burg, haven, portFeatureId, landFeature, preferred });
+        const preferred = !frozen && ((harbor && Boolean(burg.capital)) || harbor === 1); // safe harbour or capital
+        addCandidate({ burg, haven, portFeatureId, landFeature, preferred, frozen });
       } else {
         // river port candidate
         if (!Rivers.isNavigable(burg.cell)) continue;
@@ -798,7 +793,9 @@ class BurgModule {
   private selectPorts(candidates: PortCandidate[]): PortCandidate[] {
     const { cells } = pack;
     const rank = (candidate: PortCandidate) =>
-      (candidate.burg.capital ? -1000 : 0) + (candidate.haven !== null ? cells.harbor[candidate.burg.cell] : 0);
+      (candidate.frozen ? 2000 : 0) +
+      (candidate.burg.capital ? -1000 : 0) +
+      (candidate.haven !== null ? cells.harbor[candidate.burg.cell] : 0);
 
     const promoted = new Set<PortCandidate>();
     for (const c of candidates) if (c.preferred) promoted.add(c);
@@ -897,7 +894,7 @@ class BurgModule {
     return [tx, ty];
   }
 
-  private definePopulation(burg: Burg) {
+  definePopulation(burg: Burg) {
     if (burg.flying) {
       // Skyburgs: small floating settlements (~100-1500 people); the sky
       // capital is the cluster's metropolis (~2k-6k). Skip the ground-route
@@ -1254,7 +1251,7 @@ class BurgModule {
     }
   }
 
-  specify() {
+  specify(roll = "") {
     log.time("specifyBurgs");
 
     // Per-phase cost breakdown: specifyBurgs dominates generation on dense
@@ -1279,10 +1276,7 @@ class BurgModule {
     });
 
     let t = log.enabled.time ? performance.now() : 0;
-    const populations = pack.burgs
-      .filter(b => b.i && !b.removed)
-      .map(b => b.population as number)
-      .sort((a: number, b: number) => a - b); // ascending
+    const populations = this.getSortedPopulations();
 
     const popIndex = this.buildPopIndex(populations);
     if (log.enabled.time) diag.popIndex = performance.now() - t;
@@ -1302,6 +1296,7 @@ class BurgModule {
         `popIndex=${diag.popIndex.toFixed(0)}ms groups=${diag.groups.toFixed(0)}ms`
       );
     log.timeEnd("specifyBurgs");
+    Toponyms.nameBurgs(pack.burgs, roll);
   }
 
   private createWatabouCityLinks(burg: Burg) {
@@ -1504,7 +1499,6 @@ class BurgModule {
       i: burgId,
       state: flying ? 0 : cells.state[cellId],
       culture,
-      name: Names.getCulture(culture),
       feature: cells.f[cellId],
       capital: 0,
       port: 0,
@@ -1519,14 +1513,12 @@ class BurgModule {
     this.defineEmblem(burg);
     this.defineFeatures(burg);
 
-    const populations = pack.burgs
-      .filter(b => b.i && !b.removed)
-      .map(b => b.population as number)
-      .sort((a: number, b: number) => a - b); // ascending
+    const populations = this.getSortedPopulations();
 
     const popIndex = this.buildPopIndex(populations);
 
     this.defineGroup(burg, popIndex, populations.length);
+    Object.assign(burg, Toponyms.burg(burg));
 
     pack.burgs.push(burg);
     // First ground burg in a cell claims the primary slot; later arrivals and
@@ -1589,7 +1581,7 @@ class BurgModule {
 
     for (const market of pack.markets ?? []) market.centerBurgId = newIds.get(market.centerBurgId) ?? 0;
 
-    const score = new Int16Array(cells.s.map(value => value * Math.random()));
+    const score = new Int16Array(cells.s.map(townScore));
     const sorted = cells.i.filter(i => score[i] > 0 && cells.culture[i]).sort((a, b) => score[b] - score[a]);
     const statesCount = states.filter(state => state.i && !state.removed).length;
     const burgsCount =
@@ -1613,7 +1605,6 @@ class BurgModule {
       }
 
       const culture = cells.culture[cell];
-      const name = Names.getCulture(culture);
       newBurgs.push({
         cell,
         x,
@@ -1621,7 +1612,7 @@ class BurgModule {
         state: stateId,
         i: id,
         culture,
-        name,
+
         capital,
         skyPort: capital,
         feature: cells.f[cell]
@@ -1633,6 +1624,7 @@ class BurgModule {
 
     pack.burgs = newBurgs;
     this.assignPorts();
+    const roll = String(Math.random()); // another roll than the map's own, or the names come back
 
     states
       .filter(state => state.i && !state.removed && !state.capital)
@@ -1648,7 +1640,7 @@ class BurgModule {
       });
 
     for (const cell of oldCells) Development.vacate(cell); // land a dropped burg stood on alone
-    this.specify();
+    this.specify(roll);
     for (const province of provinces)
       if (province.i && !province.removed && !province.burg) this.seatProvince(province);
     Routes.regenerate();
@@ -1687,10 +1679,27 @@ class BurgModule {
 
   /** Rename a burg; its label text follows the name */
   rename(burgId: number, name: string): void {
-    const burg = pack.burgs[burgId];
-    if (!burg || burg.removed) throw new Error(`Burg ${burgId} does not exist`);
+    this.living(burgId); // before its culture is read
+    this.setName(burgId, { name, meaning: Toponyms.properOf({ type: "burg", id: burgId }, name) });
+  }
+
+  /** Rename a burg and set what the name says: with no meaning it is a proper name, whatever the old one said */
+  setName(burgId: number, { name, meaning }: Named): void {
+    const burg = this.living(burgId);
     burg.name = requireName(name);
+    burg.meaning = meaning;
     if (burg.label?.text !== undefined) burg.label.text = burg.name;
+  }
+
+  /** Give a burg a new meaning that fits its place and the name its culture's base, or the base given, renders it to */
+  regenerateName(burgId: number, baseId?: string): void {
+    this.setName(burgId, Toponyms.burg(this.living(burgId), { baseId }));
+  }
+
+  /** Regenerate the names of many burgs: none is named after a name another is about to lose */
+  regenerateNames(burgs: Burg[]): void {
+    for (const burg of burgs) burg.name = "";
+    for (const { i } of burgs) this.regenerateName(i);
   }
 
   /** Set a burg's population as shown in the Burg Editor, in people */
@@ -1754,13 +1763,26 @@ class BurgModule {
     return water || 0;
   }
 
-  /** Make a burg the capital of the state it is in; the old capital becomes an ordinary burg */
+  /** Make a burg the capital of the state it is in; the old capital becomes an ordinary burg. Kept in the history */
   setCapital(burgId: number): void {
+    const burg = this.living(burgId);
+    const already = Boolean(burg.capital);
+    const state = this.placeCapital(burgId);
+    if (already) return;
+    Events.logAct(`capital:${state.i}`, {
+      name: `${state.name} moves its capital to ${burg.name}`,
+      states: [state.i],
+      tag: "capital"
+    });
+  }
+
+  /** The capital moved by the app itself, as when a rebuilt map lost the old one: no history. Returns the state */
+  placeCapital(burgId: number): State {
     const burg = this.living(burgId);
     const state = pack.states[burg.state ?? 0];
     if (!burg.state || !state || state.removed)
       throw new Error(`Burg ${burgId} is in neutral lands, which have no capital`);
-    if (burg.capital) return;
+    if (burg.capital) return state;
     const old = pack.burgs[state.capital];
     state.capital = burgId;
     state.center = burg.cell;
@@ -1770,6 +1792,7 @@ class BurgModule {
       old.capital = 0;
       this.changeGroup(old);
     }
+    return state;
   }
 
   /** Move a burg to a free land cell at a map point; a capital stays inside its state or province. A port trades by the water at its new place, if any */
@@ -1850,6 +1873,14 @@ class BurgModule {
     burg.link = url.trim();
   }
 
+  /** populations of the living burgs, ascending: what group percentiles are counted against */
+  private getSortedPopulations(): number[] {
+    return pack.burgs
+      .filter(b => b.i && !b.removed)
+      .map(b => b.population as number)
+      .sort((a, b) => a - b);
+  }
+
   private living(burgId: number): Burg {
     const burg = pack.burgs[burgId];
     if (!burg || burg.removed) throw new Error(`Burg ${burgId} does not exist`);
@@ -1874,5 +1905,8 @@ class BurgModule {
 }
 
 export const Burgs = new BurgModule();
+
+/** a cell's suitability with some noise, good sites staying ahead */
+const townScore = (suitability: number) => suitability * gauss(1, 0.35, 0.3, 2, 3);
 
 export type BurgIconSetId = (typeof Burgs.iconSets)[number]["id"];

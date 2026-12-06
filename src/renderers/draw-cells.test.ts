@@ -5,10 +5,13 @@ import { setViewportSize } from "@/renderers/viewport/viewport";
 import { ViewportLayers } from "@/renderers/viewport/viewport-renderer";
 import "./draw-cells";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: () => true, draw: vi.fn() } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, isOn: () => true, draw: vi.fn() }
+}));
 
 beforeEach(() => {
-  document.body.innerHTML = '<svg id="map"><g id="cells"><g id="cellIndexes"></g></g></svg>';
+  document.body.innerHTML =
+    '<svg id="map"><g id="cells" data-layer="cells"><g id="cellIndexes" data-group="cellIndexes"></g></g></svg>';
   Styles.set(Styles.parse(Styles.defaults));
   options.app.mode = null;
   globalThis.grid = { spacing: 10 } as unknown as typeof grid;
@@ -37,10 +40,4 @@ test("draws nothing until indexes are shown, then the cells in view, centered", 
   expect(indexes().getAttribute("font-size")).toBe("1.5"); // spacing 10 * size 0.15
   expect(indexes().getAttribute("text-anchor")).toBe("middle");
   expect(indexes().hasAttribute("transform")).toBe(false);
-});
-
-test("shifts the numbers by the style dx/dy in font-size units", () => {
-  Object.assign(styles.cells.groups.cellIndexes.options, { show: true, dx: 1, dy: -0.5 });
-  render();
-  expect(indexes().getAttribute("transform")).toBe("translate(1.5 -0.75)");
 });

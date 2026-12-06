@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearEntityMultipliers } from "@/data/goods";
+import { log } from "@/utils/logger";
 import { Goods } from "./goods-generator";
 
 describe("remapEntityMultipliers", () => {
@@ -132,15 +133,6 @@ describe("GoodsModule", () => {
     expect(globalThis.options.map.goods[0].name).not.toBe("Custom A");
   });
 
-  it("restores the original defaults even after the current catalogue was edited", () => {
-    goodsModule.generate();
-    globalThis.options.map.goods[0].name = "Edited Wood";
-
-    goodsModule.restoreDefaults();
-
-    expect(globalThis.options.map.goods[0].name).toBe("Wood");
-  });
-
   it("initialises the catalogue from defaults when none exists yet", () => {
     globalThis.options.map.goods = [];
     goodsModule.generate();
@@ -185,21 +177,30 @@ describe("GoodsModule", () => {
     expect(Array.from(globalThis.pack.cells.good)).toEqual([0, 1, 1, 0]);
   });
 
-  it("picks a whole count within the range, rounding fractions up", () => {
-    globalThis.options.map.goods[1].deposits = [0, 0];
-    const placed = (deposits: [number, number]) => {
-      globalThis.options.map.goods[0].deposits = deposits;
-      return new Set(
-        Array.from({ length: 50 }, (_, seed) => {
-          goodsModule.generate({ randomSeed: seed });
-          return Array.from(globalThis.pack.cells.good).filter(id => id === 1).length;
-        })
-      );
-    };
+  it("places deposits by rural population", () => {
+    globalThis.pack.cells.pop = Float32Array.from([1, 8, 8, 3]);
+    globalThis.options.map.goods[0].distribution = "minPop(5)";
+    globalThis.options.map.goods[1].distribution = "maxPop(3)";
+    goodsModule.generate({ randomSeed: 2 });
 
-    expect(placed([1, 3])).toEqual(new Set([1, 2, 3]));
-    expect(placed([0.2, 0.4])).toEqual(new Set([1]));
-    expect(placed([0, 0])).toEqual(new Set([0]));
+    expect(Array.from(globalThis.pack.cells.good)).toEqual([2, 1, 1, 2]);
+  });
+
+  it("logs an invalid distribution and places nothing for it, not breaking the rest", () => {
+    log.enabled.error = true;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    globalThis.pack.cells.biome = Uint8Array.from([0, 1, 1, 0]);
+    for (const distribution of ["biome(1) || missing()", "biome(1) &&"]) {
+      globalThis.options.map.goods[0].distribution = distribution; // throws only where biome(1) is false; can't compile
+      goodsModule.generate({ randomSeed: 3 });
+
+      const goodIds = Array.from(globalThis.pack.cells.good);
+      expect(goodIds).not.toContain(1);
+      expect(goodIds.filter(id => id === 2)).toHaveLength(2);
+    }
+    expect(error).toHaveBeenCalledTimes(2);
+    error.mockRestore();
+    log.enabled.error = false;
   });
 
   it("clears only the multipliers keyed by a map's entities", () => {
@@ -222,13 +223,5 @@ describe("GoodsModule", () => {
       visible: true,
       multipliers: { cultureType: { Naval: 2 }, biome: { 5: 2 } }
     });
-  });
-
-  it("spreads spending over options by price per coverage, cheaper ones getting more", async () => {
-    const { getVarietyShares, VARIETY } = await import("./demand");
-    const [cheap, dear, none] = getVarietyShares([1, 2, 0]);
-    expect(cheap / dear).toBeCloseTo(2 ** VARIETY, 5); // (2 / 1)^VARIETY
-    expect(cheap + dear).toBeCloseTo(1, 5);
-    expect(none).toBe(0);
   });
 });

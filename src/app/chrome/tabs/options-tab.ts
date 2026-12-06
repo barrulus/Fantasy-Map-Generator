@@ -118,6 +118,11 @@ const OPTION_BINDINGS: Record<string, OptionBinding> = {
     pin: "culturesSet",
     effect: syncCultures
   }),
+  namesMode: option({
+    read: o => o.map.names.mode,
+    write: (o, value) => (o.map.names.mode = value),
+    parse: value => value as OptionsData["map"]["names"]["mode"]
+  }),
   statesNumber: option({
     read: o => o.generation.states.limit,
     write: (o, value) => (o.generation.states.limit = value),
@@ -305,13 +310,25 @@ const TEMPLATE = /* html */ `
       <td>
         <select id="culturesSet" data-option="culturesSet">
           <option value="world" data-max="32" selected>${t("All-world")}</option>
-          <option value="european" data-max="15">${t("European")}</option>
-          <option value="oriental" data-max="13">${t("Oriental")}</option>
+          <option value="european" data-max="21">${t("European")}</option>
+          <option value="oriental" data-max="17">${t("Oriental")}</option>
           <option value="english" data-max="10">${t("English")}</option>
           <option value="antique" data-max="10">${t("Antique")}</option>
-          <option value="highFantasy" data-max="17">${t("High Fantasy")}</option>
+          <option value="highFantasy" data-max="20">${t("High Fantasy")}</option>
           <option value="darkFantasy" data-max="18">${t("Dark Fantasy")}</option>
           <option value="random" data-max="100">${t("Random")}</option>
+        </select>
+      </td>
+      <td></td>
+    </tr>
+    <tr data-tip="${t("How places are named: with meanings, or plain names generated or picked from the name base lists")}">
+      <td></td>
+      <td>${t("Names")}</td>
+      <td>
+        <select id="namesMode" data-option="namesMode">
+          <option value="semantic">${t("Semantic")}</option>
+          <option value="chain">${t("Generated")}</option>
+          <option value="pick">${t("Picked")}</option>
         </select>
       </td>
       <td></td>
@@ -485,31 +502,27 @@ const TEMPLATE = /* html */ `
     </tr>
   </table>
   <p data-tip="${t("Open the map configurators or reset all options")}">${t("Configure")}:</p>
-  <div style="display: flex; flex-wrap: wrap; gap: 0.3em; margin: 0.3em 0.3em 0">
+  <div class="optionsActions">
     <button
       id="configureWorld"
-      style="flex: 1; min-width: max-content"
       data-tip="${t("Open the World Configurator to set the map position on the globe and the world climate")}"
     >
       ${t("Climate")}
     </button>
     <button
       id="setupLore"
-      style="flex: 1; min-width: max-content"
       data-tip="${t("Click to name the map, date its calendar and describe the world")}"
     >
       ${t("Lore")}
     </button>
     <button
       id="openAdvancedOptions"
-      style="flex: 1; min-width: max-content"
       data-tip="${t("Open advanced options: settings for experienced users")}"
     >
       ${t("Advanced")}
     </button>
     <button
       id="optionsReset"
-      style="flex: 1; min-width: max-content"
       data-tip="${t("Click to restore default options and reload the page")}"
     >
       ${t("Reset")}

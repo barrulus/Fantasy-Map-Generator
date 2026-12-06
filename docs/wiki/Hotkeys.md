@@ -117,6 +117,9 @@ Heightmap editor:
 
 - <kbd>Ctrl</kbd> + <kbd>Z</kbd> - undo an action
 - <kbd>Ctrl</kbd> + <kbd>Y</kbd> - redo an action
+- <kbd>Shift</kbd> + drag - lasso selection (Move tool)
+- <kbd>Alt</kbd> + drag - move a copy of the selection (Move tool)
+- <kbd>Escape</kbd> - cancel the move, or clear the selection (Move tool)
 
 Omnibar (while its search field is focused):
 
@@ -135,6 +138,10 @@ Map context menu (right-click on the map):
 Journey path drawing:
 
 - <kbd>Backspace</kbd> - undo the last point
+
+Battle screen:
+
+- <kbd>Space</kbd> - start, pause or continue the battle
 
 Wrap Tool:
 

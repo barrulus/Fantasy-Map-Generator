@@ -12,12 +12,15 @@ import {
   setEditedRoute,
   setTempRoute
 } from "@/renderers/draw-routes";
-import type { Layer } from "@/renderers/layers";
+import type { Layer } from "@/renderers/layer";
+import { StyleWriter } from "@/renderers/style-writer";
 import { setViewportSize, setViewportTransform } from "@/renderers/viewport/viewport";
 import { ViewportLayers } from "@/renderers/viewport/viewport-renderer";
 
 const mocks = vi.hoisted(() => ({ layerOn: true }));
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: () => mocks.layerOn } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, isOn: () => mocks.layerOn }
+}));
 
 const routesLayer = { getEl: () => document.getElementById("routes") } as unknown as Layer;
 
@@ -38,7 +41,7 @@ const getPath = vi.fn(({ points }: { points: number[][] }) => `M${points.map(([x
 beforeEach(() => {
   mocks.layerOn = true;
   document.body.innerHTML = /* html */ `<svg id="map">
-      <g id="routes"><g data-group="roads"></g><g data-group="trails"></g><g data-group="searoutes"></g></g>
+      <g id="routes" data-layer="routes"><g data-group="roads"></g><g data-group="trails"></g><g data-group="searoutes"></g></g>
     </svg>`;
   globalThis.pack = { routes: [route(1, 0), route(2, 500), route(3, 0, "trails")] } as never;
   Object.assign(Routes, { getPath });
@@ -130,7 +133,7 @@ test("redraw picks up new paths and removed routes", () => {
 
 test("erasing the layer keeps the groups, which carry the user's styles", () => {
   drawRoutes(routesLayer);
-  removeRoutes();
+  removeRoutes(routesLayer);
   expect(document.querySelectorAll("#routes path")).toHaveLength(0);
   expect(document.querySelectorAll("#routes > g")).toHaveLength(Object.keys(styles.routes.groups).length);
 
@@ -153,7 +156,7 @@ test("viewport rendering leaves a disabled layer empty", () => {
 });
 
 // route types (royal, footpath, ...) draw as a sub-group per type inside the group, styled from styles.routes.types
-test("type sub-groups take their line style from the store, marked for Styles.write", () => {
+test("type sub-groups take their line style from the store, marked for StyleWriter.write", () => {
   (globalThis as { CSS?: unknown }).CSS ??= { escape: (value: string) => value }; // jsdom has no CSS.escape
   document.getElementById("routes")!.setAttribute("data-layer", "routes");
   pack.routes = [
@@ -175,7 +178,7 @@ test("type sub-groups take their line style from the store, marked for Styles.wr
   );
 
   styles.routes.types.royal.attrs["stroke-width"] = 1;
-  Styles.write("routes");
+  StyleWriter.write("routes");
   expect(royal.getAttribute("stroke-width")).toBe("1");
 });
 
@@ -193,7 +196,7 @@ test("editing a shared route type writes every matching group", () => {
     <g data-group="custom"><g data-type="royal"></g></g>
   </g></svg>`;
   Styles.setValue("routes.types.royal.attrs.stroke", "#123456");
-  Styles.writeAttr(["routes", "types", "royal", "attrs", "stroke"]);
+  StyleWriter.writeAttr(["routes", "types", "royal", "attrs", "stroke"]);
   for (const element of document.querySelectorAll('[data-type="royal"]'))
     expect(element.getAttribute("stroke")).toBe("#123456");
 });

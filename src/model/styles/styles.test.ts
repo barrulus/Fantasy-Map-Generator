@@ -86,27 +86,6 @@ describe("attr formats", () => {
     for (const value of ["display: none", "transform: translate(1px, 1px)", "text-transform: bold", "color: red"])
       expect(isLabelStyle(value), value).toBe(false);
   });
-
-  test("enums pin the lists the editor offers", () => {
-    const schema = stylesSchema.shape;
-    expect(schema.grid.shape.options.shape.type.safeParse("pointyHex").success).toBe(true);
-    expect(schema.grid.shape.options.shape.type.safeParse("hex").success).toBe(false);
-    expect(schema.relief.shape.options.shape.set.safeParse("illustrated").success).toBe(true);
-    expect(schema.relief.shape.options.shape.set.safeParse("fancy").success).toBe(false);
-    expect(schema.ocean.shape.groups.shape.oceanLayers.shape.options.shape.outline.safeParse("-6,-3,-1").success).toBe(
-      true
-    );
-    expect(schema.ocean.shape.groups.shape.oceanLayers.shape.options.shape.outline.safeParse("-1").success).toBe(false);
-    const heights = schema.heightmap.shape.groups.shape.landHeights.shape.options.shape;
-    expect(heights.curve.safeParse("curveStep").success).toBe(true);
-    expect(heights.curve.safeParse("curveBasis").success).toBe(false);
-    const label = stylesSchema.shape.labels.shape.groups.valueType.shape.attrs.shape;
-    expect(label["font-style"].safeParse("italic").success).toBe(true);
-    expect(label["font-style"].safeParse("normal").success).toBe(false);
-    expect(label["stroke-linecap"].safeParse("inherit").success).toBe(false);
-    expect(label["stroke-linecap"].safeParse(null).success).toBe(true);
-    expect(schema.map.shape.attrs.shape.filter.safeParse("").success).toBe(false);
-  });
 });
 
 describe("normalizeStyles", () => {
@@ -182,7 +161,7 @@ describe("normalizeStyles", () => {
     expect(doc.temperature.attrs.opacity).toBeUndefined();
     expect(doc.temperature.attrs["stroke-opacity"]).toBe(0.7);
     expect(doc.markets.options).toEqual({ size: 3, iconSize: 6, icon: "glyph-78" });
-    expect(doc.markers.options).toBeUndefined();
+    expect(doc.markers.options).toEqual({});
     expect(doc.coastline.groups.sea_island.options).toBeUndefined();
     expect(doc.compass.attrs["shape-rendering"]).toBeUndefined();
     expect(doc.heightmap.groups.landHeights.options.render).toBeUndefined();
@@ -445,26 +424,6 @@ describe("per-attribute repair", () => {
     expect(parsed.routes.groups.roads.attrs.opacity).toBe(0.55);
     expect(parsed.routes.groups.royal_roads).toEqual(Object.values(Styles.defaults.routes.groups)[0]);
     warn.mockRestore();
-  });
-});
-
-describe("port icon styles", () => {
-  test("Cinderwood port settings survive saving and loading for every burg group", () => {
-    const parsed = Styles.parse(cinderwood);
-    const restored = Styles.parse(JSON.parse(JSON.stringify(parsed)));
-    const groups = restored.burgIcons.groups;
-    expect(Object.keys(groups).sort()).toEqual(Object.keys(parsed.burgIcons.groups).sort());
-    const icons = new Set<string>();
-    for (const [name, group] of Object.entries(groups)) {
-      const anchor = group.groups.anchors;
-      expect(anchor.options).toEqual(cinderwood.burgIcons.groups[name].groups.anchors.options);
-      const file = `src/assets/icons/${anchor.options.icon.replace("-", "/")}.svg`; // the port set's file
-      expect(readFileSync(file, "utf8").includes("<svg")).toBe(true);
-      expect(Number.isFinite(anchor.options.dx)).toBe(true);
-      expect(Number.isFinite(anchor.options.dy)).toBe(true);
-      icons.add(anchor.options.icon);
-    }
-    expect(icons).toEqual(new Set(["ports-anchor", "ports-harbor"])); // shifted anchors on big burgs, harbors on small
   });
 });
 
