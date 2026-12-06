@@ -61,9 +61,12 @@ import { Zones } from "@/model/political/zones-generator";
 import { Resample } from "@/model/resample";
 import { Cultures } from "@/model/society/cultures-generator";
 import { Development } from "@/model/society/development-generator";
-import { Names } from "@/model/society/names-generator";
+import { NameBases } from "@/model/society/names/name-bases";
+import { Names } from "@/model/society/names/names-generator";
 import { Population } from "@/model/society/population-generator";
 import { Religions } from "@/model/society/religions-generator";
+import { Dates } from "@/model/story/dates";
+import { Events } from "@/model/story/events";
 import { Journeys } from "@/model/story/journeys/journeys-generator";
 import { Transports } from "@/model/story/journeys/transports-generator";
 import { Lore } from "@/model/story/lore";
@@ -76,6 +79,7 @@ import { fitLegendBox } from "@/renderers/draw-legend";
 import { EmblemRenderer } from "@/renderers/emblems/renderer";
 import { getLabelsData } from "@/renderers/labels/label-data";
 import { Layers } from "@/renderers/layers";
+import { StyleWriter } from "@/renderers/style-writer";
 import { TradeAnimation } from "@/renderers/trade-animation";
 import { ViewportLayers } from "@/renderers/viewport/viewport-renderer";
 import { Services } from "@/services";
@@ -169,6 +173,8 @@ const FMG = {
   Labels,
   Lakes,
   Legends,
+  Dates,
+  Events,
   Lore,
   MapEntities,
   MapIntegrity,
@@ -177,6 +183,7 @@ const FMG = {
   Markets,
   Measurers,
   Military,
+  NameBases,
   Names,
   Notes,
   Ocean,
@@ -208,6 +215,7 @@ const FMG = {
   Zones,
 
   Layers,
+  StyleWriter,
   ViewportLayers,
   TradeAnimation,
   EmblemRenderer,

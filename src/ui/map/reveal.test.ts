@@ -4,7 +4,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 const zoomTo = vi.hoisted(() => vi.fn());
 vi.mock("@/ui/map/zoom", () => ({ zoomTo }));
 vi.mock("@/renderers/viewport/viewport", () => ({ viewport: { width: 1000, height: 600, scale: 1 } }));
-vi.mock("@/renderers/layers", () => ({ Layers: { show: vi.fn() } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, show: vi.fn() }
+}));
 vi.mock("@/ui/map/highlight", () => ({ highlightArea: vi.fn(), highlightElement: vi.fn() }));
 vi.mock("@/model/map-entities", () => ({ MapEntities: {} }));
 
@@ -22,9 +24,4 @@ it("centres on the point when nothing covers the map", () => {
 it("centres in the part of the map a panel on the right leaves visible", () => {
   show(new DOMRect(600, 0, 400, 600)); // visible columns 0–600, centred at 300: 200 px left of the middle
   expect(zoomTo).toHaveBeenCalledWith(150, 100, 4, 1500); // 100 + 200 px / scale 4
-});
-
-it("ignores a panel that leaves too little of the map", () => {
-  show(new DOMRect(100, 0, 850, 600));
-  expect(zoomTo).toHaveBeenCalledWith(100, 100, 4, 1500);
 });

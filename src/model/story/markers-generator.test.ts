@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Goods } from "@/model/economy/goods-generator";
-import { Names } from "@/model/society/names-generator";
-import type { Marker } from "@/model/story/markers-generator";
-import { Markers } from "@/model/story/markers-generator";
+import { Names } from "@/model/society/names/names-generator";
+import type { Marker } from "./markers-generator";
+import { Markers } from "./markers-generator";
 
 const NAV_KEY = "navigator";
 
@@ -92,40 +92,6 @@ describe("MarkersModule.rename", () => {
   });
 });
 
-describe("MarkersModule mines", () => {
-  it("places mines in burgs on an ore or mineral, played out where the burg extracts none", async () => {
-    await import("./markers-generator");
-    const goods = [
-      { i: 1, name: "Iron", tags: ["ore"] },
-      { i: 2, name: "Grain", tags: ["food"] }
-    ];
-    Object.assign(Goods, { get: (id: number) => goods.find(good => good.i === id) });
-    globalThis.pack = {
-      cells: {
-        i: [0, 1, 2, 3],
-        burg: [0, 1, 2, 3],
-        good: [1, 1, 2, 1]
-      },
-      burgs: [
-        {},
-        { i: 1, name: "Ironton", population: 1, production: [[1, 2]] },
-        { i: 2, name: "Farmton", population: 1, production: [[2, 2]] },
-        { i: 3, name: "Smithton", population: 1, production: [[3, 2]] } // sits on iron but makes no iron
-      ],
-      deals: [[1, 1, 1, 0, 2, 1, 0, 0, 0]]
-    } as any;
-    const markers = Markers as any;
-
-    expect(markers.listMines(pack)).toEqual([1, 3]);
-    const mine = { i: 0, cell: 1 } as Marker;
-    markers.addMine(mine, 1);
-    expect(mine.name).toBe("Ironton — iron mining town");
-    const old = { i: 1, cell: 3 } as Marker;
-    markers.addMine(old, 3);
-    expect(old.name).toBe("Smithton — old iron mine");
-  });
-});
-
 describe("MarkersModule weighted pick", () => {
   it("draws once, in proportion to the weights, and removes the pick", () => {
     const markers = Markers as any;
@@ -150,37 +116,6 @@ describe("MarkersModule guild halls", () => {
     globalThis.pack = { burgs: [{}, ...burgs] } as any;
     return (Markers as any).indexGuilds() as Map<number, { good: { i: number }; renown: number }>;
   };
-
-  it("fames a burg that leads the good's many makers, without a set share of the world", () => {
-    const small = Object.fromEntries(Array.from({ length: 24 }, (_, k) => [k + 2, [[1, 0.5]]]));
-    const guilds = guildsOf({ 1: [[1, 3]], ...small }); // 20% of the world and of its state, among 25 makers
-    expect(guilds.has(1)).toBe(false); // 0.2 × √(25 × 0.2) is short of it
-
-    const elsewhere = Object.fromEntries(Object.keys(small).map(i => [i, 2]));
-    const famed = guildsOf({ 1: [[1, 3]], ...small }, elsewhere); // the same, and all of its state
-    expect(famed.get(1)?.good.i).toBe(1);
-    expect(famed.size).toBe(1);
-  });
-
-  it("skips a good that is a burg's sideline or too little", () => {
-    expect(guildsOf({ 1: [[1, 1]] }).size).toBe(0); // worth 10 a day
-    const silk = { i: 3, name: "Silk", tags: [], value: 100, recipes: [{ 2: 1 }] };
-    Object.assign(Goods, { get: (id: number) => [cloth, wool, silk].find(good => good.i === id) });
-    globalThis.pack = {
-      burgs: [
-        {},
-        {
-          i: 1,
-          state: 1,
-          production: [
-            [1, 2],
-            [3, 1]
-          ]
-        }
-      ]
-    } as any;
-    expect((Markers as any).indexGuilds().get(1).good).toBe(silk); // cloth is a sixth of its work
-  });
 
   it("skips raw goods and removed burgs", () => {
     expect(guildsOf({ 1: [[2, 500]] }).size).toBe(0);

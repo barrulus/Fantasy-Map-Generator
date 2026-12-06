@@ -4,6 +4,7 @@ import { regeneratePrompt } from "@/app/lifecycle";
 import { SAMPLING_LABELS } from "@/data/id-labels";
 import { DEFAULT_JITTER, MAX_JITTER, SAMPLINGS, type Sampling } from "@/model/graph/lattice";
 import { Dialog } from "@/ui/dialog/dialog";
+import { checkbox } from "@/ui/elements/checkbox";
 import { t } from "@/utils/i18n";
 import { DEBUG_MODES, type DebugMode } from "@/utils/logger";
 
@@ -142,7 +143,7 @@ const interfaceRows = () =>
       tip: t("Select emblem shape. Can be changed individually in the Emblem Editor"),
       control: inline(
         `<select id="emblemShape" data-option="emblemShape">${getEmblemShapeOptions()}</select>`,
-        `<svg class="emblemShapePreview" viewBox="0 0 200 210"><path id="emblemShapeImage" /></svg>`
+        `<svg viewBox="0 0 200 210" style="width: 1.5em; height: 1.5em; margin: -0.4em 0.1em; fill: #fff; stroke: #000; stroke-width: 5px"><path id="emblemShapeImage" /></svg>`
       )
     })
   ].join("");
@@ -152,6 +153,12 @@ const DEBUG_LABELS: Record<DebugMode, { label: string; tip: string }> = {
     label: t("Economy"),
     tip: t(
       "The Economy Overview shows every step of the burg's run: what it weighed before making each good, every market it could have bought from with the price at its door, and the goods that could cover each need. Recorded from the next production run, about three times slower"
+    )
+  },
+  battle: {
+    label: t("Battles"),
+    tip: t(
+      "The battle plan shows what the simulation sees: the grid the troops move on and what each node is to them, the walls and gates, where every battalion is going and what it is at, and the state of the battle"
     )
   },
   temperature: {
@@ -166,7 +173,7 @@ const debugRows = () =>
     row({
       label: DEBUG_LABELS[mode].label,
       tip: DEBUG_LABELS[mode].tip,
-      control: `<input id="debug_${mode}" data-debug="${mode}" class="checkbox" type="checkbox" /><label for="debug_${mode}" class="checkbox-label"></label>`
+      control: checkbox(`debug_${mode}`, "", `data-debug="${mode}"`)
     })
   ).join("");
 

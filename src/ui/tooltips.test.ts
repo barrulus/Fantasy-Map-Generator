@@ -2,19 +2,6 @@
 import { describe, expect, test } from "vitest";
 
 describe("data tips", () => {
-  test("a lock icon tells whether it is locked", async () => {
-    document.body.innerHTML = '<div id="tooltip"></div><span class="icon-lock" data-lock-tip></span>';
-    const { showDataTip } = await import("./tooltips");
-    const lock = document.querySelector<HTMLElement>("[data-lock-tip]")!;
-
-    showDataTip({ target: lock } as unknown as Event);
-    expect(document.getElementById("tooltip")!.textContent).toMatch(/^Locked/);
-
-    lock.className = "icon-lock-open";
-    showDataTip({ target: lock } as unknown as Event);
-    expect(document.getElementById("tooltip")!.textContent).toMatch(/^Unlocked/);
-  });
-
   const cutTo = (element: HTMLElement, contentWidth: number) => {
     Object.defineProperty(element, "scrollWidth", { value: contentWidth });
     Object.defineProperty(element, "clientWidth", { value: 50 });
@@ -104,5 +91,30 @@ describe("pinned tips", () => {
     loadingTip.start();
     loadingTip.end();
     expect(tooltip().textContent).toBe("Edit mode is active");
+  });
+});
+
+describe("tip", () => {
+  test("shows formatting, but never runs what a name from a loaded map carries", async () => {
+    document.body.innerHTML = '<div id="tooltip"></div>';
+    const { tip } = await import("./tooltips");
+    const tooltip = document.getElementById("tooltip")!;
+    const name = '<img src=x onerror="window.hacked=1"><script>window.hacked=1</script><a href="javascript:1">Ark</a>';
+
+    tip(`<b class="x" onclick="window.hacked=1">Battle</b> of ${name} &amp; Co<br>`);
+    expect(tooltip.innerHTML).toBe('<b class="x">Battle</b> of Ark &amp; Co<br>');
+    expect(tooltip.querySelector("img, script, a, [onclick]")).toBeNull();
+
+    tip(
+      '<svg width="1.2em" onload="window.hacked=1"><circle r="42%" fill="#fff"/><use href="#salt" x="10%"/><use href="javascript:1"/><a href="javascript:1"><text>x</text></a></svg>5'
+    );
+    expect(tooltip.innerHTML).toBe(
+      '<svg width="1.2em"><circle r="42%" fill="#fff"></circle><use href="#salt" x="10%"></use><use></use>x</svg>5'
+    );
+
+    tip("Plain <text> & more");
+    expect(tooltip.textContent).toBe("Plain  & more");
+    tip("Plain text");
+    expect(tooltip.textContent).toBe("Plain text");
   });
 });

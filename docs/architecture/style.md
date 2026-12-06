@@ -17,7 +17,7 @@ architectural summary is in [architecture.md](./architecture.md#map-styling).
   defaults, so a read site never carries a fallback: `styles.rivers.attrs.fill` is always there.
 - **Addressed by role, not id.** Elements are found by `data-layer` and `data-group`, stamped by the
   layers registry on the groups it owns and by renderers on the elements they create. SVG ids
-  (`terrs`, `regions`, `armies`) never enter the style code.
+  (`terrs`, `regions`, `cults`) never enter the style code.
 - **Layers are not style.** Visibility and z-order belong to the layers registry. A per-entity
   override (one label's size) stays with the entity, an exception to its group style.
 
@@ -80,13 +80,14 @@ mirrors the DOM tree: every `groups` entry addresses one `data-group` child of i
   saved maps retain these values when upgrading to 1.154.0.
 - **A font size is an attr**, in px on the layer (`legend.attrs["font-size"]: "13px"`), and its
   texts size by inheritance; a label group's is a `%` of the labels layer font size. The zoom sets
-  the font size of the layers in `ZOOM_CURVES` (renderers/viewport/viewport.ts), 100px at scale 1 and each on
-  its own curve between a map-fixed and a screen-fixed size: the labels on the arithmetic mean, the
-  markers on the geometric mean, the burg icons close to map-fixed. Anything under them sized in `%`
-  or `em` (label groups, markers, burg icons) follows the zoom, per frame or once it settles as
-  `viewportRedraw` says; every other layer keeps its sizes.
-  There is no switch for it: `labels.resizeOnZoom` and `markers.options.rescale` were retired with
-  v1.154. An `options` size (`markets.options.iconSize`, `military.options.boxSize`) is a renderer
+  the font size of the `ZOOMED_LAYERS` (renderers/viewport/viewport.ts) — labels, markers, burg icons —
+  100px at scale 1 and from there as the layer's `options.zoomSize` says: on a curve between a map-fixed
+  and a screen-fixed size (`arithmetic`, the labels default; `geometric`, the markers default; `natural`,
+  close to map-fixed, the burg icons default), map-fixed (`map`) or screen-fixed (`screen`). Anything
+  under them sized in `%` or `em` (label groups, markers, burg icons) follows, per frame or once the
+  zoom settles as `viewportRedraw` says; every other layer keeps its sizes.
+  `labels.resizeOnZoom` and `markers.options.rescale` were retired with v1.154.
+  An `options` size (`markets.options.iconSize`, `military.options.boxSize`) is a renderer
   input, not a font; the regiment font follows the box.
 - **A zoom-derived attr keeps its base in the store.** The zoom writes what it derives — the halo
   `stroke-width` scaled to the viewport, the coordinates `font-size` on redraw — over the stored
@@ -97,7 +98,7 @@ mirrors the DOM tree: every `groups` entry addresses one `data-group` child of i
 
 ### Formats
 
-A string attr is an SVG attribute and stays one — `Styles.write` applies it without a redraw. The
+A string attr is an SVG attribute and stays one — `StyleWriter.write` applies it without a redraw. The
 packed ones are not split into options; instead the schema pins the format
 (`src/model/styles/styles-formats.ts`) and the control that knows the format parses it into parts and
 composes it back. The store never holds a half-written string.
@@ -159,11 +160,15 @@ the control's.
 Styles.defaults; // the parsed default preset (src/model/styles/default-styles.json), deep-readonly
 Styles.parse(json); // unknown → Styles: per-section validation, repair from defaults, one warning
 Styles.set(record); // replace the global wholesale
-Styles.write(...elements); // walk the element's tree and put every attr on its data-layer/data-group element
-Styles.writeAll(); // write every element
-Styles.writeAttr(path); // set or remove the one attribute at [element, …, "attrs", name]
 Styles.setValue("ocean.groups.base.attrs.fill", "#0d2240"); // set one value the schema accepts; draws nothing
-Styles.apply(...elements); // write + Layers.draw
+```
+
+The store touches no DOM. `StyleWriter` (`src/renderers/style-writer.ts`) projects it onto the SVG:
+
+```ts
+StyleWriter.write(...elements); // walk the element's tree and put every attr on its data-layer/data-group element
+StyleWriter.writeAll(); // write every element
+StyleWriter.writeAttr(path); // set or remove the one attribute at [element, …, "attrs", name]
 ```
 
 - **`parse` repairs, never rejects.** Each top-level section is validated on its own; an invalid one
@@ -175,7 +180,7 @@ Styles.apply(...elements); // write + Layers.draw
 - **`writeAttr` is the edit path.** The zoom (`invokeActiveZooming`) rewrites a few attrs on every
   zoom step — the states halo `stroke-width` — so rewriting a whole layer after
   one edit would snap those back to the stored value. An edit writes exactly one attribute;
-  `Styles.write` of whole elements is the preset-apply and load path, and both are followed by
+  `StyleWriter.write` of whole elements is the preset-apply and load path, and both are followed by
   `invokeActiveZooming`.
 - **Defs resources are renderer-owned.** The vignette mask rect and the heightmap colour schemes
   are shaped from the store by their renderer's applier (`applyVignetteOptions`,
@@ -191,7 +196,7 @@ and the style saved in a `.map` all use the schema; there is no second format.
 - **In the `.map`** the record is `JSON.stringify(styles)` at `data[48]`; `options.map.style.preset`
   keeps the preset _name_ the record was derived from. The name is config (it survives regeneration,
   see [configuration.md](./configuration.md)); the record is map state. Load runs the auto-update
-  migrations over `data[48]`, `Styles.parse`s and `set`s it, draws the layers, `Styles.write`s every
+  migrations over `data[48]`, `Styles.parse`s and `set`s it, draws the layers, `StyleWriter.write`s every
   element and runs the defs appliers.
 - **System presets** are the fifteen names in `SYSTEM_PRESETS`: `default` ships in the bundle, the
   rest are fetched from `public/styles/<name>.json`. `public/images/style-presets/<name>.avif` is each
@@ -212,7 +217,7 @@ rest. It reads no map state and shows no UI.
 2. `Styles.set`, then fill what the preset cannot know: label groups it lacks take the style of
    their type's fallback group, and `Burgs` / `Routes` / `Lakes` ensure every group of the map has a
    style.
-3. `Styles.write` of every element, the defs appliers, the relief icon set and size, the heightmap
+3. `StyleWriter.write` of every element, the defs appliers, the relief icon set and size, the heightmap
    colour schemes.
 
 `change(name)` stores the name in `options.map.style.preset`, applies, redraws all active layers and
@@ -272,7 +277,9 @@ with a count of the things using it (labels per group, burgs and ports, routes, 
 `groups` record is not a selection: its entries render inline as collapsible cards under the
 element's own rows, so an element is seen whole. `burgIcons` is one user record whose entries hold
 their own `icons` and `anchors` groups, so one group select serves both and the anchor rows are a
-card inside the group.
+card inside the group. The attrs and options a grouped element carries above its groups (the `zoomSize`
+of labels and burg icons) render as a card of their own over the selected group's, titled by the
+element.
 
 `resolve` turns the selection into a store node, its schema subtree and a path
 (`["labels", "groups", "capital"]`); a group that no longer exists falls back to the first.
@@ -318,7 +325,7 @@ closed set of names) and run by `style-editor/effects.ts`.
 `effectAt(path)` takes the effect declared nearest to the store path — on the field, else on a node
 above it — and falls back to the store convention:
 
-- an `attrs` path → `write`: `Styles.writeAttr(path)`, the one attribute onto its element, no redraw
+- an `attrs` path → `write`: `StyleWriter.writeAttr(path)`, the one attribute onto its element, no redraw
 - an `options` path → `draw`: `Layers.draw(layer)`, the renderer reads the store again
 
 The declared ones: `draw` on an attr whose renderer bakes it into the drawing (the grid, rulers,
@@ -373,8 +380,6 @@ there.
 - **Every preset parses** — the fifteen JSONs and the fixtures are validated in `styles.test.ts`.
 - **Build on open, destroy on close.** `open` renders into `#styleForm`; `close` (leaving the tab)
   empties it and destroys the controls' dialogs, the elements dialog and the gallery.
-- **The attribute snapshot stays identical.** The `style-parity` e2e baselines pin what a preset
-  writes to the SVG, so a store or editor change that renders differently fails.
 
 ## Adding a style field
 

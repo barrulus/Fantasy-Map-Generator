@@ -1,7 +1,6 @@
-import { IconSets } from "@/model/icon-sets";
+import { type IconSetId, IconSets } from "@/model/icon-sets";
 import { Icons } from "@/model/icons";
 import type { Burg } from "@/model/political/burgs-generator";
-import { Burgs } from "@/model/political/burgs-generator";
 import { groupMinZoom } from "@/renderers/labeling/tier-table";
 import { Layers } from "@/renderers/layers";
 import { zoomFontSize } from "@/renderers/viewport/viewport";
@@ -13,14 +12,20 @@ import { escapeHtml } from "@/utils/string-utils";
 
 const layer = ViewportLayers.register({ id: "burgIcons", render: reconcileBurgIcons });
 
-export async function drawBurgIcons(): Promise<void> {
-  log.time("drawBurgIcons");
+/** the icon sets the layer draws with: only those its group styles reference */
+export function getBurgIconSets(): IconSetId[] {
   const icons = Object.values(styles.burgIcons.groups).flatMap(({ groups }) => [
     groups.icons.options.icon,
     groups.anchors.options.icon
   ]);
-  const referenced = icons.map(icon => icon && IconSets.setForId(icon)).filter(set => !!set);
-  await Icons.loadAll([...new Set([...Burgs.iconSets.map(set => set.id), ...referenced])]);
+  return [...new Set(icons.map(icon => icon && IconSets.setForId(icon)).filter(set => !!set))];
+}
+
+export async function drawBurgIcons(): Promise<void> {
+  const sets = getBurgIconSets();
+  if (!Icons.areSettled(sets)) await Icons.loadAll(sets); // settled icons draw at once, within the caller's log group
+
+  log.time("drawBurgIcons");
   layer.render();
   log.timeEnd("drawBurgIcons");
 }
@@ -42,7 +47,7 @@ function reconcileBurgIcons({ root, bounds }: ViewportRenderContext): void {
     else burgsByGroup.set(burg.group, [burg]);
   }
 
-  const container = root.querySelector<SVGGElement>("#burgIcons");
+  const container = Layers.get("burgIcons").find(root);
   if (!container) return;
 
   const stylesByGroup = styles.burgIcons.groups;

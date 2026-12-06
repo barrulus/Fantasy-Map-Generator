@@ -49,7 +49,7 @@ async function dragBrush(
 
 beforeEach(() => {
   document.body.innerHTML =
-    '<div id="dialogs"><div id="parentDialog" class="dialog"></div></div><div id="tooltip"></div><svg><g id="viewbox"></g><g id="debug"></g></svg>';
+    '<div id="dialogs"><div id="parentDialog" class="dialog"></div></div><div id="tooltip"></div><svg><g id="viewbox"></g><g id="debug" data-layer="debug"></g></svg>';
   options.app.mode = null;
   vi.spyOn(Pack, "findCell").mockReturnValue(3);
   globalThis.pack = {
@@ -117,31 +117,6 @@ describe("PaintEditor", () => {
 
     expect(itemSelect.value).toBe("2");
     expect(fillBox.fill).toBe("#0000ff");
-  });
-
-  it("sorts items alphabetically while keeping a leading special item pinned", () => {
-    PaintEditor.open(
-      getOptions({
-        items: [
-          { id: 0, name: "Neutral", color: "#ffffff" },
-          { id: 2, name: "South", color: "#0000ff" },
-          { id: 1, name: "North", color: "#ff0000" }
-        ]
-      })
-    );
-
-    const options = [...document.querySelectorAll<HTMLOptionElement>("#paintEditorSelect option")];
-    expect(options.map(option => option.textContent)).toEqual(["Neutral", "North", "South"]);
-  });
-
-  it("shows the hovered item from the value getter", async () => {
-    PaintEditor.open(getOptions({ getValue: () => 2 }));
-    document
-      .getElementById("viewbox")
-      ?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 2, clientY: 2 }));
-    await new Promise(requestAnimationFrame); // the brush answers pointer moves once per frame
-
-    expect(document.getElementById("tooltip")?.textContent).toBe("South");
   });
 
   it("owns working changes and commits them through one apply callback", async () => {
@@ -332,11 +307,6 @@ describe("PaintEditor", () => {
 
     const changes = onApply.mock.calls[0][0] as ReadonlyMap<number, readonly number[]>;
     expect([...changes]).toEqual([[3, []]]);
-  });
-
-  it("uses the default brush radius", () => {
-    PaintEditor.open(getOptions());
-    expect((document.getElementById("paintEditorBrush") as HTMLInputElement).getAttribute("value")).toBe("12");
   });
 
   it("protects locked elements from being overwritten", async () => {

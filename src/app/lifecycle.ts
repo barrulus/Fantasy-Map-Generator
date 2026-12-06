@@ -10,6 +10,7 @@ import { GenerationPipeline } from "@/model/generation-pipeline";
 import { Icons } from "@/model/icons";
 import { mapHistory, registerMap } from "@/model/map-history";
 import { Options } from "@/model/options/options-model";
+import { NameBases } from "@/model/society/names/name-bases";
 import { Hatches } from "@/renderers/hatches";
 import { Layers } from "@/renderers/layers";
 import { undraw } from "@/renderers/undraw";
@@ -24,6 +25,7 @@ import { checkLoadParameters } from "@/services/url-params";
 import { cleanupData } from "@/services/versioning";
 import type { GridGraph } from "@/types/grid-graph";
 import { Dialog } from "@/ui/dialog/dialog";
+import { showReports } from "@/ui/dialog/dialog-helpers";
 import { applyGraphSize, fitMapToScreen } from "@/ui/map/canvas";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
 import { invokeActiveZooming, resetZoom } from "@/ui/map/zoom";
@@ -41,7 +43,7 @@ export async function boot(): Promise<void> {
   declareDefaultFonts();
 
   Options.restore();
-  await Options.restoreIcons(); // kept in IndexedDB, and needed before the first map draws
+  await Options.fromIndexedDB(); // icons and name bases, needed before the first map draws
   adoptLegacyIconSlots(options.map.military.units); // the unit types a browser kept from before v1.154.0
   syncOptionInputs();
   restoreUi();
@@ -49,8 +51,11 @@ export async function boot(): Promise<void> {
   applyDefaultViewboxEvents();
 
   if (!warnIfServerless()) {
-    hideLoading();
-    await checkLoadParameters();
+    try {
+      await checkLoadParameters();
+    } finally {
+      hideLoading(); // the splash covers the app until the map is drawn
+    }
   }
 
   initiateAutosave();
@@ -65,8 +70,8 @@ export type GenerationConfig = {
   jitter?: number;
 };
 
-/** Generate a whole new world */
-export async function generate(config?: GenerationConfig): Promise<void> {
+/** Generate a whole new world; false where it failed. The caller draws and registers it */
+export async function generate(config?: GenerationConfig): Promise<boolean> {
   try {
     const { seed: precreatedSeed, graph: precreatedGraph, width, height, points, jitter } = config || {};
     Options.setGraphSize(width, height);
@@ -86,8 +91,8 @@ export async function generate(config?: GenerationConfig): Promise<void> {
     Options.persist();
 
     syncOptionInputs();
-    registerMap();
     invokeActiveZooming();
+    return true;
   } catch (error) {
     log.error(error);
     clearMainTip();
@@ -114,6 +119,7 @@ export async function generate(config?: GenerationConfig): Promise<void> {
         { label: t("Ignore") }
       ]
     });
+    return false;
   }
 }
 
@@ -129,10 +135,13 @@ export const regenerateMap = debounce(async (config?: GenerationConfig | string)
 
   Dialog.closeAll("#worldConfigurator, #options3d", { minimized: true });
   options.app.mode = null;
+  await NameBases.loadAll(); // loading amid the generation would paint an empty map
   resetZoom(1000);
   undraw();
-  await generate(typeof config === "string" ? undefined : config);
+  const generated = await generate(typeof config === "string" ? undefined : config);
+  await Layers.loadIcons();
   Layers.drawAll();
+  if (generated) registerMap();
 
   if (is3dView()) Controllers.View3d.redraw();
   if (findEl("worldConfigurator")?.offsetParent) Controllers.WorldConfigurator.open();
@@ -140,6 +149,7 @@ export const regenerateMap = debounce(async (config?: GenerationConfig | string)
   fitMapToScreen();
   shouldShowLoading && hideLoading();
   clearMainTip();
+  if (generated) showReports();
 }, 250);
 
 /** Ask before throwing away a map the user has been working on for a while */

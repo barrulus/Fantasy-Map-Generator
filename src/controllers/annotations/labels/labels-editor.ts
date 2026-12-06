@@ -7,16 +7,16 @@ import { Routes, UNNAMED_ROUTE } from "@/model/economy/routes-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import type { Point } from "@/model/graph/voronoi";
 import { MapEntities } from "@/model/map-entities";
-import { Rivers } from "@/model/physical/river-generator";
-import { Names } from "@/model/society/names-generator";
+import { Names } from "@/model/society/names/names-generator";
+import { Toponyms } from "@/model/society/names/toponyms-generator";
 import { createLabelArc } from "@/renderers/labels/label-arc";
 import { getLabelPath } from "@/renderers/labels/label-markup";
 import type { LabelData } from "@/renderers/labels/labels";
 import { getSceneLabel, redrawLabel } from "@/renderers/labels/labels-renderer";
 import { Layers } from "@/renderers/layers";
-import { speak } from "@/services/speech";
 import { Dialog } from "@/ui/dialog/dialog";
-import { noteButton } from "@/ui/dialog/dialog-helpers";
+import { nameEditButton, noteButton } from "@/ui/dialog/dialog-helpers";
+import { addControlPoints } from "@/ui/map/control-points";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
 import { showMainTip, tip } from "@/ui/tooltips";
 import { sentences, t } from "@/utils/i18n";
@@ -32,7 +32,9 @@ function open(type: LabelType, id: number): void {
   Dialog.closeAll(".stable");
   Layers.show("labels");
 
-  const textEl = document.querySelector<SVGTextElement>(`#labels text[data-label-type='${type}'][data-id='${id}']`);
+  const textEl = Layers.get("labels")
+    .find()
+    ?.querySelector<SVGTextElement>(`text[data-label-type='${type}'][data-id='${id}']`);
   if (!textEl) return;
 
   const cachedLabel = getSceneLabel(type, id);
@@ -78,8 +80,7 @@ function renderDialog(): void {
           data-tip="${t("Type to change the label. Enter “|” to move to a new line")}"
           style="width: 12em"
         />
-        <span id="labelTextSpeak" data-tip="${sentences(t("Speak the name"), t("You can change voice and language in options"))}" class="speaker">🔊</span>
-        <span id="labelTextRandom" data-tip="${t("Generate random name")}" class="icon-shuffle pointer"></span>
+        ${nameEditButton("labelTextEdit")}
       </div>
       <button id="labelEditStyle" data-tip="${t("Edit style in Style Editor")}" class="icon-brush"></button>
       <button id="labelPathToggle"></button>
@@ -156,8 +157,7 @@ function renderDialog(): void {
   ensureEl("labelTextShow").addEventListener("click", showTextSection);
   ensureEl("labelTextHide").addEventListener("click", hideTextSection);
   ensureEl("labelText").addEventListener("input", changeText);
-  ensureEl("labelTextSpeak").addEventListener("click", () => speak(ensureEl<HTMLInputElement>("labelText").value));
-  ensureEl("labelTextRandom").addEventListener("click", generateRandomName);
+  ensureEl("labelTextEdit").addEventListener("click", editText);
 
   ensureEl("labelEditStyle").addEventListener("click", editGroupStyle);
 
@@ -254,13 +254,11 @@ function showEditorTips(event: MouseEvent | TouchEvent): void {
 }
 
 function drawControlPointsAndLine(): void {
-  select("#debug").select("#controlPoints").remove();
+  select(Layers.get("debug").find()).select("#controlPoints").remove();
   if (!hasLabelPath()) return;
 
   const transform = label.dx || label.dy ? `translate(${label.dx || 0}, ${label.dy || 0})` : null;
-  select<SVGGElement, unknown>("#debug")
-    .append("g")
-    .attr("id", "controlPoints")
+  addControlPoints()
     .attr("transform", transform)
     .append("path")
     .attr("d", getLabelPath(label))
@@ -269,7 +267,7 @@ function drawControlPointsAndLine(): void {
 }
 
 function drawControlPoint(point: Point): void {
-  select<SVGGElement, unknown>("#debug")
+  select(Layers.get("debug").find())
     .select("#controlPoints")
     .append("circle")
     .attr("cx", point[0])
@@ -286,7 +284,8 @@ function dragControlPoint(this: SVGCircleElement, event: D3DragEvent<SVGCircleEl
 
 function redrawLabelPath(): void {
   const points: Point[] = [];
-  select("#debug > #controlPoints")
+  select(Layers.get("debug").find())
+    .select(":scope > #controlPoints")
     .selectAll<SVGCircleElement, unknown>("circle")
     .each(function () {
       const x = rn(+this.getAttribute("cx")!, 2);
@@ -295,7 +294,7 @@ function redrawLabelPath(): void {
     });
   const lineGen = line<[number, number]>().curve(curveNatural);
   const d = round(lineGen(points) || "");
-  select("#debug").select("#controlPoints > path").attr("d", d);
+  select(Layers.get("debug").find()).select("#controlPoints > path").attr("d", d);
   label.pathPoints = points;
   applyLabelChanges();
   if (!points.length) drawControlPointsAndLine(); // last control point removed, the label became a plain text
@@ -310,7 +309,8 @@ function addInterimControlPoint(this: SVGPathElement, event: MouseEvent): void {
   const point = getPointer(event, this);
 
   const dists: number[] = [];
-  select("#debug #controlPoints")
+  select(Layers.get("debug").find())
+    .select("#controlPoints")
     .selectAll<SVGCircleElement, unknown>("circle")
     .each(function () {
       const x = +this.getAttribute("cx")!;
@@ -327,7 +327,7 @@ function addInterimControlPoint(this: SVGPathElement, event: MouseEvent): void {
   }
 
   const before = `:nth-child(${index + 2})`;
-  select<SVGGElement, unknown>("#debug")
+  select(Layers.get("debug").find())
     .select("#controlPoints")
     .insert("circle", before)
     .attr("cx", point[0])
@@ -347,7 +347,7 @@ function dragLabel(this: SVGElement, event: D3DragEvent<SVGGElement, unknown, un
     label.dy = rn(dy0 + dragEvent.y, 2);
     const transform = `translate(${label.dx}, ${label.dy})`;
     this.setAttribute("transform", transform);
-    select("#debug #controlPoints").attr("transform", transform);
+    select(Layers.get("debug").find()).select("#controlPoints").attr("transform", transform);
   });
 
   event.on("end", () => applyLabelChanges());
@@ -411,35 +411,32 @@ function changeText(): void {
     tip(t("Use Provinces Editor to change the actual province name, not just a label"), false, "warn");
 }
 
-const nameGenerators: Record<LabelType, (label: LabelData) => string> = {
-  burg: label => Names.getCulture(pack.burgs[label.entityId].culture ?? 0),
-  state: label => {
-    const culture = pack.states[label.entityId].culture;
-    return Names.getState(Names.getCulture(culture, 4, 7, ""), culture);
-  },
-  province: label => {
-    const province = pack.provinces[label.entityId];
-    return Names.getState(province.name, pack.cells.culture[province.center]);
-  },
-  added: label => {
-    const cellId = Pack.findCell(...label.anchor);
-    if (!cellId) return "";
-    return Names.getCulture(pack.cells.culture[cellId]);
-  },
-  river: label => {
-    const cellId = Pack.findCell(...label.anchor);
-    if (!cellId) return "";
-    return Rivers.getName(cellId);
-  },
+// a new text for a label, in a name base
+const nameGenerators: Record<LabelType, (label: LabelData, baseId: string) => string> = {
+  burg: ({ entityId }, baseId) => Toponyms.properFor("burg", entityId, baseId),
+  state: ({ entityId }, baseId) => Toponyms.properFor("state", entityId, baseId),
+  province: ({ entityId }, baseId) => Toponyms.properFor("province", entityId, baseId),
+  river: ({ entityId }, baseId) => Toponyms.properFor("river", entityId, baseId),
+  added: (_, baseId) => Names.getBase(baseId),
   route: label => {
     const points = pack.routes.find(route => route.i === label.entityId)?.points ?? [];
     return Routes.generateName({ group: label.group, points }) || UNNAMED_ROUTE;
   }
 };
 
-function generateRandomName(): void {
-  ensureEl<HTMLInputElement>("labelText").value = nameGenerators[label.type](label);
-  changeText();
+/** The label's text in the Name Editor: it is the label's own, the entity keeps its name */
+function editText(): void {
+  const cell = Pack.findCell(...label.anchor);
+  void Controllers.NameEditor.open({
+    owner: "labelEditor",
+    name: label.text || "",
+    baseId: pack.cultures[cell ? pack.cells.culture[cell] : 0]?.base,
+    proper: baseId => nameGenerators[label.type](label, baseId),
+    onApply: ({ name }) => {
+      ensureEl<HTMLInputElement>("labelText").value = name;
+      changeText();
+    }
+  });
 }
 
 function editGroupStyle(): void {
@@ -571,7 +568,7 @@ function resetSelectedLabel(): void {
 }
 
 function closeLabelEditor(): void {
-  select("#debug").select("#controlPoints").remove();
+  select(Layers.get("debug").find()).select("#controlPoints").remove();
   select(`#${label.id}`).on(".drag", null).classed("draggable", false);
   applyDefaultViewboxEvents();
   label = null!;

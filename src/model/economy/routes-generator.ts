@@ -359,7 +359,7 @@ class RoutesModule {
 
   /** Rename a route */
   rename(routeId: number, name: string): void {
-    const route = pack.routes.find(({ i }) => i === routeId);
+    const route = this.byId(routeId);
     if (!route) throw new Error(`Route ${routeId} does not exist`);
     const old = route.name;
     route.name = requireName(name);
@@ -1458,6 +1458,13 @@ class RoutesModule {
     return pack.cells.p.map((_point, cellId) => this.getCellAnchor(cellId));
   }
 
+  /** the anchors of a path's own cells, indexed by cell: one route needs no whole-map array */
+  private getPathAnchors(cells: number[]): Point[] {
+    const anchors: Point[] = [];
+    for (const cell of cells) anchors[cell] = this.getCellAnchor(cell);
+    return anchors;
+  }
+
   /** The point a route passes through in a cell: the burg's position at a port, the cell centre otherwise */
   private getCellAnchor(cellId: number): Point {
     const { cells, burgs } = pack;
@@ -1678,8 +1685,7 @@ class RoutesModule {
     for (const { feature, cells, merged, type } of this.mergeRoutes(royalRoads)) {
       if (merged) continue;
       const points = this.getPoints("roads", cells!, pointsArray);
-      const name = this.generateName({ group: "roads", points });
-      routes.push({ i: routes.length, group: "roads", type, name, feature, points });
+      routes.push({ i: routes.length, group: "roads", type, feature, points, tags: [] });
     }
 
     for (const { feature, cells, merged, type } of this.mergeRoutes(mainRoads)) {
@@ -1703,8 +1709,7 @@ class RoutesModule {
     for (const { feature, cells, merged, type } of this.mergeRoutes(trails)) {
       if (merged) continue;
       const points = this.getPoints("trails", cells!, pointsArray);
-      const name = this.generateName({ group: "trails", points });
-      routes.push({ i: routes.length, group: "trails", type, name, feature, points });
+      routes.push({ i: routes.length, group: "trails", type, feature, points, tags: [] });
     }
 
     for (const { feature, cells, merged, type } of this.mergeRoutes(footpaths)) {
@@ -1722,8 +1727,7 @@ class RoutesModule {
     for (const { feature, cells, merged, type } of this.mergeRoutes(seaRoutes)) {
       if (merged) continue;
       const points = this.getPoints("searoutes", cells!, pointsArray);
-      const name = this.generateName({ group: "searoutes", points });
-      routes.push({ i: routes.length, group: "searoutes", type, name, feature, points });
+      routes.push({ i: routes.length, group: "searoutes", type, feature, points, tags: [] });
     }
 
     // Air routes are already point-based (direct lines), no cell merging needed
@@ -1744,6 +1748,7 @@ class RoutesModule {
   regenerate(): void {
     const lockedRoutes = pack.routes.filter(route => route.lock).map((route, index) => ({ ...route, i: index }));
     this.generate(lockedRoutes, Math.random());
+    this.defineNames();
   }
 
   /** custom route groups (old maps, the route groups editor) can miss a style entry - without
@@ -1771,6 +1776,14 @@ class RoutesModule {
 
     pack.routes = this.createRoutesData(lockedRoutes, connections);
     pack.cells.routes = this.buildLinks(pack.routes);
+  }
+
+  defineNames(): void {
+    for (const route of pack.routes) route.name ??= this.generateName(route);
+  }
+
+  listConnections(): string[] {
+    return Object.entries(pack.cells.routes).flatMap(([from, links]) => Object.keys(links).map(to => `${from}-${to}`));
   }
 
   // utility functions
@@ -1860,8 +1873,7 @@ class RoutesModule {
     const pathCells = findPath(cellId, isExit, getCost, pack);
     if (!pathCells) return;
 
-    const pointsArray = this.preparePointsArray();
-    const points = this.getPoints("trails", pathCells, pointsArray);
+    const points = this.getPoints("trails", pathCells, this.getPathAnchors(pathCells));
     const feature = pack.cells.f[cellId];
     const routeId = this.getNextId();
     const newRoute = { i: routeId, group: "trails", feature, points, tags: [] };
@@ -1880,7 +1892,7 @@ class RoutesModule {
     for (let i = 0; i < pathCells.length; i++) {
       const currentCell = pathCells[i];
       const nextCellId = pathCells[i + 1];
-      if (nextCellId) addConnection(currentCell, nextCellId, routeId);
+      if (nextCellId !== undefined) addConnection(currentCell, nextCellId, routeId);
     }
 
     return newRoute as Route;
@@ -2054,8 +2066,14 @@ class RoutesModule {
     }
   }
 
+  /** routes sit at their id's index until one is removed */
+  byId(routeId: number): Route | undefined {
+    const route = pack.routes[routeId];
+    return route?.i === routeId ? route : pack.routes.find(({ i }) => i === routeId);
+  }
+
   private living(routeId: number): Route {
-    const route = pack.routes.find(({ i }) => i === routeId);
+    const route = this.byId(routeId);
     if (!route) throw new Error(`Route ${routeId} does not exist`);
     return route;
   }
@@ -2093,7 +2111,7 @@ class RoutesModule {
     if (points.length < 4) return undefined;
 
     function getBurgName() {
-      const priority = [points.at(-1), points.at(0), points.slice(1, -1).reverse()];
+      const priority = [points.at(-1), points.at(0), ...points.slice(1, -1).reverse()];
       for (const [_x, _y, cellId] of priority as [number, number, number][]) {
         const burgId = pack.cells.burg[cellId as number];
         if (burgId) return getAdjective(pack.burgs[burgId].name!);

@@ -1,5 +1,5 @@
 import { mapHistory } from "@/model/map-history";
-import { Names } from "@/model/society/names-generator";
+import { NameBases } from "@/model/society/names/name-bases";
 import { getFileName } from "@/services/io/file-name";
 import { savedMessage } from "@/services/platform";
 import { VERSION } from "@/services/versioning";
@@ -49,7 +49,7 @@ function getFullDataJson(): string {
     mapCoordinates: options.map.geography.coordinates,
     pack: packData,
     grid: gridData,
-    nameBases: Names.nameBases
+    nameBases: NameBases.loaded()
   });
 }
 
@@ -67,6 +67,7 @@ function getMinimalDataJson(): string {
     rivers: pack.rivers,
     goods: options.map.goods,
     markers: pack.markers,
+    events: pack.events,
     markets: pack.markets,
     deals: pack.deals,
     routes: pack.routes,
@@ -79,7 +80,7 @@ function getMinimalDataJson(): string {
     settings,
     mapCoordinates: options.map.geography.coordinates,
     pack: packData,
-    nameBases: Names.nameBases
+    nameBases: NameBases.loaded()
   });
 }
 
@@ -202,6 +203,7 @@ function getPackCellsData() {
     rivers: pack.rivers,
     goods: options.map.goods,
     markers: pack.markers,
+    events: pack.events,
     markets: pack.markets,
     deals: pack.deals,
     routes: pack.routes,

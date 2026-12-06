@@ -7,12 +7,15 @@ import { Options } from "@/model/options/options-model";
 import { Tags } from "@/model/tags";
 import type { Good } from "@/types/economy";
 import { requireColor } from "@/utils/color-utils";
+import { log } from "@/utils/logger";
 import { rn } from "@/utils/number-utils";
 import { requireName } from "@/utils/validation-utils";
 import { DEMAND_PRIORITY } from "./demand";
 
 type ProductionRules = Partial<{
   deposits: [number, number] | null;
+  depositYield: number | null;
+  clustering: number | null;
   recipes: Record<number, number>[] | null;
   biomeOutput: Partial<Record<number, number>> | null;
   multipliers: Good["multipliers"] | null;
@@ -20,7 +23,7 @@ type ProductionRules = Partial<{
 }>;
 
 export const DEFAULT_CARRIAGE = 0.5; // carriage price of a new good
-const DEPOSIT_CLUSTERING = 0.5; // chance a deposit lands beside the previous one of its good
+export const DEFAULT_CLUSTERING = 0.5; // chance a deposit lands beside the previous one of its good
 
 export class GoodsModule {
   readonly iconSet = GOODS_ICON_SET;
@@ -58,14 +61,31 @@ export class GoodsModule {
     return min + Math.floor(Math.random() * (max - min + 1));
   }
 
+  /** A rule that fails to compile or run places nothing, so the map still generates */
   private placeDeposits(good: Good, count: number) {
     if (!good.distribution) return;
+    try {
+      this.spreadDeposits(good, count);
+    } catch (error) {
+      log.error(`Goods: invalid distribution of ${good.name}, no deposits placed`, error);
+      const { good: cellGood } = pack.cells;
+      for (let cellId = 0; cellId < cellGood.length; cellId++) if (cellGood[cellId] === good.i) cellGood[cellId] = 0;
+    }
+  }
+
+  private spreadDeposits(good: Good, count: number) {
     const { cells } = pack;
     const methods = `{${Object.keys(this.getMethods()).join(", ")}}`;
     const spread = new Function(methods, `return ${good.distribution}`);
     const free = (cellId: number) =>
       !cells.good[cellId] && !(cells.biome[cellId] === 11 && pack.biomes[11].habitability === 0); // glaciers
-    const fits = (cellId: number) => free(cellId) && spread(this.getMethods(cellId));
+    let current = 0;
+    const cellMethods = this.getMethods(() => current); // one set for all cells: they read `current`
+    const fits = (cellId: number) => {
+      if (!free(cellId)) return false;
+      current = cellId;
+      return spread(cellMethods);
+    };
 
     let eligible: number[] | null = null; // listed once random draws keep missing
     const pickAnywhere = () => {
@@ -86,11 +106,12 @@ export class GoodsModule {
       return -1;
     };
 
+    const clustering = good.clustering ?? DEFAULT_CLUSTERING;
     let placed = 0;
     let previous = -1;
     while (placed < count) {
       let cellId = -1;
-      if (previous >= 0 && Math.random() < DEPOSIT_CLUSTERING) {
+      if (previous >= 0 && Math.random() < clustering) {
         const near = cells.c[previous].filter(fits);
         if (near.length) cellId = near[Math.floor(Math.random() * near.length)];
       }
@@ -129,24 +150,28 @@ export class GoodsModule {
     if (changed) Options.save();
   }
 
-  getMethods(cellId = 0) {
+  /** the distribution functions for a cell, or for the cell a getter names when it is called */
+  getMethods(cell: number | (() => number) = 0) {
+    const at = typeof cell === "number" ? () => cell : cell;
     return {
       random: (number: number) => number >= 100 || (number > 0 && number / 100 > Math.random()),
-      nth: (number: number) => !(cellId % number),
-      minHabitability: (min: number) => pack.biomes[pack.cells.biome[cellId]].habitability >= min,
-      habitability: () => pack.biomes[pack.cells.biome[cellId]].habitability > Math.random() * 100,
-      elevation: () => pack.cells.h[cellId] / 100 > Math.random(),
-      biome: (...biomes: number[]) => biomes.includes(pack.cells.biome[cellId]),
-      minHeight: (heigh: number) => pack.cells.h[cellId] >= heigh,
-      maxHeight: (heigh: number) => pack.cells.h[cellId] <= heigh,
-      minTemp: (temp: number) => grid.cells.temp[pack.cells.g[cellId]] >= temp,
-      maxTemp: (temp: number) => grid.cells.temp[pack.cells.g[cellId]] <= temp,
-      shore: (...rings: number[]) => rings.includes(pack.cells.t[cellId]),
+      nth: (number: number) => !(at() % number),
+      minPop: (min: number) => (pack.cells.pop?.[at()] ?? 0) >= min, // no population yet on a new map
+      maxPop: (max: number) => (pack.cells.pop?.[at()] ?? 0) <= max,
+      minHabitability: (min: number) => pack.biomes[pack.cells.biome[at()]].habitability >= min,
+      habitability: () => pack.biomes[pack.cells.biome[at()]].habitability > Math.random() * 100,
+      elevation: () => pack.cells.h[at()] / 100 > Math.random(),
+      biome: (...biomes: number[]) => biomes.includes(pack.cells.biome[at()]),
+      minHeight: (heigh: number) => pack.cells.h[at()] >= heigh,
+      maxHeight: (heigh: number) => pack.cells.h[at()] <= heigh,
+      minTemp: (temp: number) => grid.cells.temp[pack.cells.g[at()]] >= temp,
+      maxTemp: (temp: number) => grid.cells.temp[pack.cells.g[at()]] <= temp,
+      shore: (...rings: number[]) => rings.includes(pack.cells.t[at()]),
       type: (...types: string[]) => {
-        const feature = pack.features[pack.cells.f[cellId]];
+        const feature = pack.features[pack.cells.f[at()]];
         return types.includes(feature.type) || (!!feature.subtype && types.includes(feature.subtype));
       },
-      river: () => pack.cells.r[cellId]
+      river: () => pack.cells.r[at()]
     };
   }
 
@@ -233,7 +258,7 @@ export class GoodsModule {
     Tags.set(this.edit(goodId), tags);
   }
 
-  /** Set how a good is produced: deposits ([min, max] on the map), recipes ([{ goodId: amount }]), biomeOutput ({ biomeId: amount }), multipliers ({ cultureType | culture | state | religion | biome | zone: { key: factor } }), demandCoverage ({ category: share }). A key set to null clears it. Takes effect on the next economy run */
+  /** Set how a good is produced: deposits ([min, max] on the map), depositYield (multiplier on each deposit's output), clustering (chance, 0–1, a deposit lands beside the previous one), recipes ([{ goodId: amount }]), biomeOutput ({ biomeId: amount }), multipliers ({ cultureType | culture | state | religion | biome | zone: { key: factor } }), demandCoverage ({ category: share }). A key set to null clears it. Takes effect on the next economy run */
   setProduction(goodId: number, rules: ProductionRules): void {
     if (typeof rules !== "object" || rules === null) throw new Error("The production rules must be an object");
     const nonNegative = (value: unknown, label: string) => {
@@ -260,6 +285,10 @@ export class GoodsModule {
         nonNegative(value[0], "The minimum deposits");
         nonNegative(value[1], "The maximum deposits");
         if (value[0] > value[1]) throw new Error("The minimum deposits must not exceed the maximum");
+      } else if (key === "depositYield") nonNegative(value, "The deposit yield");
+      else if (key === "clustering") {
+        if (typeof value !== "number" || !(value >= 0 && value <= 1))
+          throw new Error("The clustering must be from 0 to 1");
       } else if (key === "recipes") {
         if (!Array.isArray(value)) throw new Error("Recipes are a list of { goodId: amount }");
         for (const recipe of value) {
@@ -287,7 +316,7 @@ export class GoodsModule {
         }
       } else
         throw new Error(
-          `Unknown production rule ${key}; known: deposits, recipes, biomeOutput, multipliers, demandCoverage`
+          `Unknown production rule ${key}; known: deposits, depositYield, clustering, recipes, biomeOutput, multipliers, demandCoverage`
         );
       next[key as keyof ProductionRules] = structuredClone(value) as never;
     }

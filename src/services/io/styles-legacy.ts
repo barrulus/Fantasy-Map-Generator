@@ -6,7 +6,7 @@ import { CustomIcons, Icons, IMAGE_FRAME } from "@/model/icons";
 import { Relief } from "@/model/physical/relief-generator";
 import { Styles } from "@/model/styles/styles";
 import { stylesSchema } from "@/model/styles/styles-schema";
-import { Layers } from "@/renderers/layers";
+import { type LayerId, Layers } from "@/renderers/layers";
 import type { StylesData } from "@/types/styles";
 import { toColorHex } from "@/utils/color-utils";
 import { isImageIcon } from "@/utils/file-utils";
@@ -162,6 +162,23 @@ const STRANDED_OPACITY_LAYERS = [
   "burgIcons",
   "anchors"
 ] as const;
+
+// until v1.160 some layer groups kept an svg id of their own: saved maps carry it, the live map uses the layer id
+const LEGACY_GROUP_IDS: Partial<Record<LayerId, string>> = {
+  heightmap: "terrs",
+  relief: "terrain",
+  religions: "relig",
+  cultures: "cults",
+  states: "regions",
+  provinces: "provs",
+  grid: "gridOverlay",
+  precipitation: "prec",
+  trade: "tradeAnimation",
+  rulers: "ruler"
+};
+
+/** The svg group id a saved map gives a layer */
+export const legacyGroupId = (layer: { id: LayerId }): string => LEGACY_GROUP_IDS[layer.id] ?? layer.id;
 
 // until v1.157 the layer registry declared stock lake and route groups: saved maps carry their ids
 export const LEGACY_LAYER_CHILDREN: Record<string, string[]> = {
@@ -372,7 +389,7 @@ export function harvestStylesFromSvg(svg: LegacySvg, { hasStyleRecord = false } 
     const node = (harvested as unknown as Record<string, { attrs?: Record<string, unknown> }>)[layer.id]?.attrs;
     const stored = (styles as unknown as Record<string, { attrs?: Record<string, unknown> }>)[layer.id]?.attrs;
     if (!node || !stored) continue;
-    const el = svg.getElementById(layer.elementId);
+    const el = svg.getElementById(legacyGroupId(layer));
     for (const attr of Object.keys(layer.params.attrs ?? {})) {
       if (attr in node && !el?.hasAttribute(attr)) node[attr] = stored[attr];
     }
@@ -484,7 +501,7 @@ export function harvestAttributes(): Record<string, string[]> {
 function layerElementFor(route: PresetRoute, root: ParentNode): Element | null {
   if (route.path.length < 2) return null;
   const layer = Layers.all.find(({ id }) => id === route.path[0]);
-  return layer ? root.querySelector(`#${layer.elementId}`) : null;
+  return layer ? root.querySelector(`#${legacyGroupId(layer)}`) : null;
 }
 
 function harvestValue(value: string): string | number {
@@ -556,12 +573,12 @@ export function restoreStrippedLayerStyles(svg: LegacySvg, preset: Record<string
   };
 
   for (const layer of Layers.all) {
-    restore(layer.elementId, presetBagFor(preset, `#${layer.elementId}`), layer.params.attrs);
+    restore(legacyGroupId(layer), presetBagFor(preset, `#${legacyGroupId(layer)}`), layer.params.attrs);
     for (const child of layer.children) {
-      restore(child.id, presetBagFor(preset, `#${child.id}`, `#${layer.elementId} > #${child.id}`), child.attrs);
+      restore(child.id, presetBagFor(preset, `#${child.id}`, `#${legacyGroupId(layer)} > #${child.id}`), child.attrs);
     }
     for (const id of LEGACY_LAYER_CHILDREN[layer.id] ?? []) {
-      restore(id, presetBagFor(preset, `#${id}`, `#${layer.elementId} > #${id}`));
+      restore(id, presetBagFor(preset, `#${id}`, `#${legacyGroupId(layer)} > #${id}`));
     }
   }
 }
@@ -701,7 +718,7 @@ function upgradeShape(record: unknown): void {
   if (biomes?.attrs) delete biomes.attrs.mask; // the schema dropped the mask
   rename(asNode(root.markets)?.options, "fontSize", "iconSize");
   const markers = asNode(root.markers);
-  if (markers) delete markers.options;
+  if (markers?.options) delete markers.options.rescale;
   const seaIsland = asNode(asNode(asNode(root.coastline)?.groups)?.sea_island);
   if (seaIsland) delete seaIsland.options;
   // the schema dropped the coastline dash/linecap and the markets fill/opacity

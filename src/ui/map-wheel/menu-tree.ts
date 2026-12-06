@@ -107,7 +107,7 @@ export const OPTION_GROUPS = [
   { label: "World", icon: "icon-globe", rows: ["pointsInput", "templateInput", "seedInput"] },
   { label: "Realms", icon: "icon-flag", rows: ["statesNumber", "manorsInput"] },
   { label: "People", icon: "icon-users", rows: ["culturesInput", "culturesSet", "religionsNumber"] },
-  { label: "Language", icon: "icon-tag", rows: ["interfaceLanguage"] },
+  { label: "Language", icon: "icon-tag", rows: ["interfaceLanguage", "namesMode"] },
   {
     label: "Interface",
     icon: "icon-sliders",
@@ -190,6 +190,7 @@ export const TOOL_EDITORS: Tool[] = [
 ];
 
 export const TOOL_OVERVIEWS: Tool[] = [
+  ["Chronicle", "icon-book", "openChronicleButton"],
   ["Features", "icon-map-o", "overviewFeaturesButton"],
   ["Burgs", "icon-star", "overviewBurgsButton"],
   ["Markers", "icon-map-pin", "overviewMarkersButton"],

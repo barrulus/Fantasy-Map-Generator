@@ -8,8 +8,8 @@ import { EmblemRenderer } from "@/renderers/emblems/renderer";
 import { Layers } from "@/renderers/layers";
 import { removeRelationsMark, showRelations } from "@/renderers/overlays/diplomacy";
 import { Csv } from "@/services/io/csv";
-import { getFileName } from "@/services/io/file-name";
 import { Dialog } from "@/ui/dialog/dialog";
+import { refreshEditors } from "@/ui/dialog/dialog-helpers";
 import { applyLineHighlighting } from "@/ui/dialog/highlighting";
 import { bindColumnSorting, sortDataByColumns } from "@/ui/dialog/sorting";
 import {
@@ -22,7 +22,6 @@ import {
 } from "@/ui/dialog/table";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
 import { clearMainTip, tip } from "@/ui/tooltips";
-import { downloadFile } from "@/utils/file-utils";
 import { t } from "@/utils/i18n";
 import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
 
@@ -102,7 +101,7 @@ function renderDialog(): void {
           class="icon-brush"
         ></button>
         <button id="diplomacyRegenerate" data-tip="${t("Regenerate diplomatical relations")}" class="icon-retweet"></button>
-        <button id="diplomacyHistory" data-tip="${t("Relations history")}" class="icon-hourglass-1"></button>
+        <button id="diplomacyHistory" data-tip="${t("Chronicle")}" class="icon-hourglass-1"></button>
         <button id="diplomacyShowMatrix" data-tip="${t("Show relations matrix")}" class="icon-list-bullet"></button>
         <button
           id="diplomacyExport"
@@ -123,7 +122,7 @@ function renderDialog(): void {
   ensureEl("diplomacyOverviewRefresh").addEventListener("click", refreshDiplomacyOverview);
   ensureEl("diplomacyRegenerate").addEventListener("click", regenerateRelations);
   ensureEl("diplomacyShowMatrix").addEventListener("click", showMatrix);
-  ensureEl("diplomacyHistory").addEventListener("click", showHistory);
+  ensureEl("diplomacyHistory").addEventListener("click", () => void Controllers.Chronicle.open());
   ensureEl("diplomacyEditRelations").addEventListener("click", editRelations);
   ensureEl("diplomacyExport").addEventListener("click", exportCsv);
 
@@ -186,7 +185,7 @@ function renderDiplomacyPage(view: TableView<State>): void {
     const name = state.fullName!.length < 23 ? state.fullName : state.name;
     EmblemRenderer.trigger(`stateCOA${state.i}`, state.coa);
 
-    lines += /* html */ `<div class="states" data-id=${state.i} data-name="${name}" data-relations="${relation}">
+    lines += /* html */ `<div class="states" data-id=${state.i} data-name="${name}" data-relations="${relation}" style="cursor: pointer">
       <div data-col="name" data-tip="${tipSelect}"><svg class="coaIcon" viewBox="0 0 200 200"><use href="#stateCOA${state.i}"></use></svg><span>${name}</span></div>
       <div data-col="relations" data-tip="${tipText}">
         <fill-box fill="${color}" size=".9em"></fill-box>
@@ -213,9 +212,9 @@ function stateHighlightOn(event: Event): void {
   if (!Layers.isOn("states")) return;
   const state = +(event.target as HTMLElement).dataset.id!;
   if (options.app.mode || !state) return;
-  const d = select<SVGGElement, unknown>("#regions").select(`#state${state}`).attr("d");
+  const d = select(Layers.get("states").find()).select(`#state${state}`).attr("d");
 
-  const path = select("#debug")
+  const path = select(Layers.get("debug").find())
     .append("path")
     .attr("class", "highlight")
     .attr("d", d)
@@ -235,7 +234,7 @@ function stateHighlightOn(event: Event): void {
 }
 
 function stateHighlightOff(): void {
-  select("#debug")
+  select(Layers.get("debug").find())
     .selectAll<SVGElement, unknown>(".highlight")
     .each(function () {
       select(this).transition().duration(1000).attr("opacity", 0).remove();
@@ -265,63 +264,9 @@ function regenerateRelations(): void {
       if (isEditing()) await Controllers.DiplomacyEditor.close();
       States.generateDiplomacy();
       refreshDiplomacyOverview();
+      refreshEditors(); // the Chronicle, whose wars and alliances changed
     }
   });
-}
-
-function showHistory(): void {
-  const chronicle = States.getChronicle();
-
-  let message = /* html */ `<div autocorrect="off" spellcheck="false">`;
-  chronicle.forEach((entry, index) => {
-    message += `<div>`;
-    entry.forEach((line, entryIndex) => {
-      message += /* html */ `<div contenteditable="true" data-id="${index}-${entryIndex}"
-        ${entryIndex ? "" : "style='font-weight:bold'"}>${line}</div>`;
-    });
-    message += `&#8205;</div>`;
-  });
-
-  if (!chronicle.length) {
-    pack.states[0].diplomacy = [[]] as unknown as string[];
-    message += /* html */ `<div><div contenteditable="true" data-id="0-0">${t("No historical records")}</div>&#8205;</div>`;
-  }
-
-  const content = Dialog.message({
-    title: t("Relations history"),
-    message: `${message}</div><div class="info-line">${t("Type to edit. Press Enter to add a new line, empty the element to remove it")}</div>`,
-    buttons: [
-      {
-        label: t("Save"),
-        onClick: () => {
-          // biome-ignore lint/performance/useDomNodeTextContent: innerText yields a line per nested div
-          const data = content.querySelector("div")!.innerText.split("\n").join("\r\n");
-          const name = `${getFileName("Relations history")}.txt`;
-          downloadFile(data, name);
-          return false;
-        }
-      },
-      {
-        label: t("Clear"),
-        onClick: () => {
-          pack.states[0].diplomacy = [] as unknown as string[];
-        }
-      },
-      { label: t("Close") }
-    ]
-  });
-  for (const line of content.querySelectorAll("div[contenteditable='true']")) {
-    line.addEventListener("input", changeReliationsHistory);
-  }
-}
-
-function changeReliationsHistory(this: HTMLElement): void {
-  const i = this.dataset.id!.split("-");
-  const group = States.getChronicle()[+i[0]];
-  if (this.innerHTML === "") {
-    group.splice(+i[1], 1);
-    this.remove();
-  } else group[+i[1]] = this.innerHTML;
 }
 
 function showMatrix(): void {
@@ -361,7 +306,27 @@ function showMatrix(): void {
 function renderMatrix(): void {
   Dialog.destroy("diplomacyMatrix");
   const matrixHtml = /* html */ `<div id="diplomacyMatrix" class="dialog">
-      <div id="diplomacyMatrixBody" class="matrix-table"></div>
+      <style>
+        #diplomacyMatrixBody::-webkit-scrollbar { width: 6px; height: 6px; background-color: transparent }
+        #diplomacyMatrixBody::-webkit-scrollbar-thumb { background-color: #aaa; border-radius: 6px }
+        #diplomacyMatrixBody::-webkit-scrollbar-thumb:hover { background: #666 }
+        #diplomacyMatrixBody > table { text-align: center; border-collapse: collapse; font-size: smaller }
+        #diplomacyMatrixBody > table th,
+        #diplomacyMatrixBody > table td { border: 1px solid var(--dark-solid); height: 2em; padding: 0.2em; position: relative }
+        #diplomacyMatrixBody > table th { background-color: #302a2a; color: #ffffff }
+        #diplomacyMatrixBody > table td:hover { outline: 2px solid var(--dark-solid); outline-offset: -1px; z-index: 1 }
+        #diplomacyMatrixBody > table td.Ally { background-color: #73ec73; color: #000000 }
+        #diplomacyMatrixBody > table td.Friendly { background-color: #d4f8aa }
+        #diplomacyMatrixBody > table td.Neutral { background-color: #d8d9d3 }
+        #diplomacyMatrixBody > table td.Suspicion { background-color: #eeafaa }
+        #diplomacyMatrixBody > table td.Enemy { background-color: #ffa39c; color: #af0d23 }
+        #diplomacyMatrixBody > table td.Unknown { background-color: #c1bfbf }
+        #diplomacyMatrixBody > table td.Rival { background-color: #bd845c }
+        #diplomacyMatrixBody > table td.Vassal { background-color: #87cefa }
+        #diplomacyMatrixBody > table td.Suzerain { background-color: #8f8fe1 }
+        #diplomacyMatrixBody > table td.x { background-color: #d4ca94 }
+      </style>
+      <div id="diplomacyMatrixBody" style="max-height: 80vh; max-width: 85vw; scrollbar-width: thin; overflow: auto"></div>
     </div>`;
   ensureEl("dialogs").insertAdjacentHTML("beforeend", matrixHtml);
 }
@@ -384,10 +349,10 @@ function closeDiplomacyOverview(): void {
   clearMainTip();
   const selected = ensureEl("diplomacyBodySection").querySelector("div.Self");
   if (selected) selected.classList.remove("Self");
-  select("#debug").selectAll(".highlight").remove();
+  select(Layers.get("debug").find()).selectAll(".highlight").remove();
   removeRelationsMark();
   Layers.draw("states");
   Dialog.destroy(dialogId);
 }
 
-export const DiplomacyOverview = { open, showHistory, exportCsv };
+export const DiplomacyOverview = { open, exportCsv };

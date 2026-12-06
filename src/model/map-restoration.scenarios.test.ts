@@ -1,8 +1,10 @@
 // Map restoration on real generated maps: Risk heightmap edits, Submap and Transform. See docs/prd/map-restoration-tests.md
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Production } from "@/model/economy/production-generator";
+import { Pack } from "@/model/graph/pack-generator";
 import { Features } from "@/model/physical/features-generator";
 import { Rivers } from "@/model/physical/river-generator";
+import { Events } from "@/model/story/events";
 import type { IntegrityRule } from "./map-integrity";
 import { circle, generateMap, living, newViolations, riskEdit, violations } from "./real-map.testing";
 
@@ -154,6 +156,36 @@ describe("Risk heightmap edit", () => {
     for (const cell of untouched) if (eroded.has(at(cell))) expect(h[cell]).toBe(eroded.get(at(cell)));
   });
 
+  it("carries the history over: a battle to its place, its regiment links, and no act of the app's own", async () => {
+    await generateMap({ seed: "restore-events" });
+    const regiment = living(pack.states).flatMap(state => state.military ?? [])[0];
+    const burg = living(pack.burgs).find(burg => !burg.capital)!;
+    const id = Events.add({
+      type: "battle",
+      name: "Battle of the Test",
+      start: "1",
+      end: "1",
+      cell: burg.cell,
+      x: burg.x,
+      y: burg.y,
+      attackers: [regiment.state],
+      defenders: [],
+      winner: null,
+      status: ["standoff", "standoff"],
+      regiments: [{ state: regiment.state, i: regiment.i }]
+    });
+    const before = pack.events.length;
+    riskEdit(circle(0.5, 0.5, 80, 8, "land"), false);
+    const battle = Events.get(id)!;
+    expect(battle.type).toBe("battle");
+    expect(pack.events).toHaveLength(before); // no capital moved by the app is logged
+    if (battle.type === "battle") {
+      expect(Pack.findCell(battle.x, battle.y)).toBe(battle.cell);
+      for (const ref of battle.regiments ?? [])
+        expect(pack.states[ref.state].military?.some(({ i }) => i === ref.i)).toBe(true);
+    }
+  });
+
   it("keeps the map sound through chained edits", async () => {
     await generateMap({ seed: "restoration-chained" });
     const before = violations();
@@ -208,12 +240,19 @@ describe("Submap and Transform", () => {
       const [cos, sin, cx, cy] = [Math.cos(angle), Math.sin(angle), width / 2, height / 2];
       return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
     };
-  it("a mirrored map keeps every ground burg on the roads, and land regiments on land", async () => {
+  it("a mirrored map reconnects ground burgs to their island roads, and keeps land regiments on land", async () => {
     await generateMap({ seed: "transform-roads" });
     const mirror: Projection = (x, y) => [width - x, y];
     resample(mirror, mirror, 1);
-    for (const burg of living(pack.burgs).filter(burg => !burg.flying))
-      expect(Object.keys(pack.cells.routes[burg.cell] ?? {}).length).toBeGreaterThan(0);
+    const connectedIslands = new Set(
+      pack.cells.i
+        .filter(cell => pack.cells.h[cell] >= 20 && Object.keys(pack.cells.routes[cell] ?? {}).length)
+        .map(cell => pack.cells.f[cell])
+    );
+    const reachable = living(pack.burgs).filter(burg => !burg.flying && connectedIslands.has(pack.cells.f[burg.cell]));
+    expect(reachable.length).toBeGreaterThan(0);
+    // Isolated islands without a surviving road cannot reconnect by land.
+    for (const burg of reachable) expect(Object.keys(pack.cells.routes[burg.cell] ?? {}).length).toBeGreaterThan(0);
     for (const state of living(pack.states))
       for (const regiment of state.military ?? [])
         if (!regiment.n) expect(pack.cells.h[regiment.cell]).toBeGreaterThanOrEqual(20);

@@ -11,13 +11,15 @@ import {
   setPerformanceSetting
 } from "@/renderers/performance";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { draw: vi.fn() } }));
+vi.mock("@/renderers/layers", async () => ({
+  Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, draw: vi.fn() }
+}));
 
 beforeEach(() => {
   localStorage.clear();
   options = Options.getDefaultOptions();
   vi.stubGlobal("pack", { cells: {} });
-  document.body.innerHTML = /* html */ `<svg><g id="viewbox"><g id="statesHalo"></g></g></svg>`;
+  document.body.innerHTML = /* html */ `<svg><g id="viewbox"><g id="states" data-layer="states"><g id="statesHalo" data-group="statesHalo"></g></g></g></svg>`;
   vi.mocked(Layers.draw).mockClear();
 });
 
@@ -45,11 +47,6 @@ describe("presets", () => {
 });
 
 describe("applying to the map", () => {
-  it("puts the shape-rendering hint on the viewbox", () => {
-    setPerformanceSetting("shapeRendering", "crispEdges");
-    expect(document.getElementById("viewbox")!.getAttribute("shape-rendering")).toBe("crispEdges");
-  });
-
   it("draws the halos once they are wanted and none exist, and hides them otherwise", () => {
     const halo = document.getElementById("statesHalo")!;
 

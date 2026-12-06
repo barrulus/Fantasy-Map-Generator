@@ -4,7 +4,7 @@ import "@/model/globals";
 import "@/model/options/options-defaults";
 import "./chrome/tabs";
 import { changeCellsDensity, syncOptionInputs } from "./chrome/tabs/options-tab";
-import { isLinkable, MAP_COMMANDS, openEconomyRegeneration } from "./map-commands";
+import { isLinkable, MAP_COMMANDS, openEconomyRegeneration, openMilitaryRegeneration } from "./map-commands";
 
 import "@/data/supporters";
 import "@/data/heightmap-templates";
@@ -27,6 +27,7 @@ import "./seed";
 import { generate, regenerateMap, regeneratePrompt } from "./lifecycle";
 import "@/ui/dialog/dialog"; // tracks Shift for confirmations from boot
 import "@/ui/dialog/sorting";
+import "@/ui/elements/checkbox";
 import "@/ui/elements/fill-box";
 import "@/ui/elements/slider-input";
 import "@/controllers";
@@ -51,6 +52,7 @@ bindApp({
   applyURLLayers,
   mapCommands: MAP_COMMANDS,
   openEconomyRegeneration,
+  openMilitaryRegeneration,
   isLinkable
 });
 

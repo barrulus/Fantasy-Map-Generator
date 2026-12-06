@@ -1,7 +1,8 @@
 // Global layers registry: owns layers list, order, and svg skeleton
+import { Icons } from "@/model/icons";
 import { drawBiomes } from "@/renderers/draw-biomes";
 import { drawBorders } from "@/renderers/draw-borders";
-import { drawBurgIcons } from "@/renderers/draw-burg-icons";
+import { drawBurgIcons, getBurgIconSets } from "@/renderers/draw-burg-icons";
 import { drawCells } from "@/renderers/draw-cells";
 import { drawCoastline } from "@/renderers/draw-coastline";
 import { drawCoordinates } from "@/renderers/draw-coordinates";
@@ -22,7 +23,7 @@ import { drawOcean, removeOcean } from "@/renderers/draw-ocean";
 import { drawPopulation } from "@/renderers/draw-population";
 import { drawPrecipitation } from "@/renderers/draw-precipitation";
 import { drawProvinces } from "@/renderers/draw-provinces";
-import { drawRelief, removeRelief } from "@/renderers/draw-relief-icons";
+import { drawRelief, getReliefIconSets, removeRelief } from "@/renderers/draw-relief-icons";
 import { drawReligions } from "@/renderers/draw-religions";
 import { drawRivers, removeRivers } from "@/renderers/draw-rivers";
 import { drawRoutes, removeRoutes } from "@/renderers/draw-routes";
@@ -39,45 +40,11 @@ import { drawFogging } from "@/renderers/overlays/fogging";
 import { TradeAnimation } from "@/renderers/trade-animation";
 import { log } from "@/utils/logger";
 import { createEl, ensureEl, findEl } from "@/utils/node-utils";
-
-// Global layers registry: owns layers list, order, and svg skeleton
-
-interface LayerParams<Id extends string = string> {
-  id: Id; // canonical identity, persisted in the .map file
-  element?: string; // id of the svg group holding the layer content
-  parent: "viewbox" | "map"; // id of the svg element the layer group is appended to
-  children?: ChildParams[]; // permament elements created inside the group
-  attrs?: Record<string, string>; // static attributes applied to the layer group
-  permanent?: boolean; // structural layer: on from the start, never turned off and never saved as state
-  keepContent?: boolean; // keep the content in the DOM when the layer is turned off
-  draw?: (layer: Layer) => void; // renderer function
-  erase?: (layer: Layer) => void; // custom teardown, defaults to erasing the content down to the declared children
-}
-
-type ChildParams = { id: string; tag: string; attrs?: Record<string, string> };
+import { Layer } from "./layer";
 
 export interface LayersState {
   order: string[];
   active: string[];
-}
-
-export class Layer<Id extends string = string> {
-  readonly id: Id;
-  readonly elementId: string;
-  readonly parent: "viewbox" | "map";
-  readonly children: ChildParams[] = [];
-
-  /** the registry reads `params`; consumers use the fields above and `getEl()` */
-  constructor(readonly params: LayerParams<Id>) {
-    this.id = params.id;
-    this.elementId = params.element ?? params.id;
-    this.parent = params.parent;
-    this.children = params.children ?? [];
-  }
-
-  getEl(): SVGGElement {
-    return ensureEl<SVGGElement>(this.elementId);
-  }
 }
 
 export class LayersRegistry<Id extends string = string> {
@@ -95,8 +62,8 @@ export class LayersRegistry<Id extends string = string> {
     for (const layer of this.layers) {
       const { parent, attrs } = layer.params;
 
-      let group = findEl<SVGGElement>(layer.elementId);
-      if (!group) group = createEl<SVGGElement>("g", layer.elementId);
+      let group = findEl<SVGGElement>(layer.id);
+      if (!group) group = createEl<SVGGElement>("g", layer.id);
       group.dataset.layer = layer.id; // styles address layers by data-layer, not element id
       for (const [name, value] of Object.entries(attrs ?? {})) group.setAttribute(name, value);
       ensureEl(parent).append(group);
@@ -177,6 +144,12 @@ export class LayersRegistry<Id extends string = string> {
       layer.params.draw(layer);
       performance.measure(layer.id, { start, detail: "Layers" });
     }
+  }
+
+  /** load the icons of the layers that are ON, for a full draw not to outrun them */
+  async loadIcons(): Promise<void> {
+    const layers = this.layers.filter(layer => this.active.has(layer.id));
+    await Icons.loadAll(layers.flatMap(layer => layer.params.icons?.() ?? []));
   }
 
   drawAll(): void {
@@ -271,7 +244,7 @@ export class LayersRegistry<Id extends string = string> {
 
   /** default teardown: drop the content, keeping the declared skeleton */
   private eraseContent(layer: Layer<Id>): void {
-    const group = findEl<SVGGElement>(layer.elementId);
+    const group = findEl<SVGGElement>(layer.id);
     if (!group) return; // an incomplete SVG has no content to clear for this layer
     const declared = layer.children.map(child => child.id);
     for (const child of Array.from(group.children)) {
@@ -298,14 +271,13 @@ const mapLayers = [
     erase: removeOcean
   }),
   new Layer({ id: "landmass", parent: "viewbox", permanent: true, keepContent: true, draw: drawLandmass }),
-  new Layer({ id: "texture", element: "texture", parent: "viewbox", draw: drawTexture }),
+  new Layer({ id: "texture", parent: "viewbox", draw: drawTexture }),
   new Layer({
     id: "heightmap",
-    element: "terrs",
     parent: "viewbox",
     children: ["oceanHeights", "landHeights"].map(id => ({ id, tag: "g" })),
-    draw: () => {
-      drawHeightmap();
+    draw: layer => {
+      drawHeightmap(layer);
       LegendBoxes.refreshAltitude();
     }
   }),
@@ -334,7 +306,7 @@ const mapLayers = [
     ],
     draw: drawCells
   }),
-  new Layer({ id: "grid", element: "gridOverlay", parent: "viewbox", draw: drawGrid }),
+  new Layer({ id: "grid", parent: "viewbox", draw: drawGrid }),
   new Layer({ id: "coordinates", parent: "viewbox", draw: drawCoordinates }),
   new Layer({
     id: "compass",
@@ -342,17 +314,22 @@ const mapLayers = [
     children: [{ id: "compassRose", tag: "use", attrs: { href: "#defs-compass-rose" } }]
   }),
   new Layer({ id: "rivers", parent: "viewbox", draw: drawRivers, erase: removeRivers }),
-  new Layer({ id: "relief", element: "terrain", parent: "viewbox", draw: drawRelief, erase: removeRelief }),
-  new Layer({ id: "religions", element: "relig", parent: "viewbox", draw: drawReligions }),
-  new Layer({ id: "cultures", element: "cults", parent: "viewbox", draw: drawCultures }),
+  new Layer({
+    id: "relief",
+    parent: "viewbox",
+    icons: getReliefIconSets,
+    draw: drawRelief,
+    erase: removeRelief
+  }),
+  new Layer({ id: "religions", parent: "viewbox", draw: drawReligions }),
+  new Layer({ id: "cultures", parent: "viewbox", draw: drawCultures }),
   new Layer({
     id: "states",
-    element: "regions",
     parent: "viewbox",
     children: ["statesBody", "statesHalo"].map(id => ({ id, tag: "g" })),
     draw: drawStates
   }),
-  new Layer({ id: "provinces", element: "provs", parent: "viewbox", draw: drawProvinces }),
+  new Layer({ id: "provinces", parent: "viewbox", draw: drawProvinces }),
   new Layer({ id: "zones", parent: "viewbox", draw: drawZones }),
   new Layer({
     id: "borders",
@@ -380,6 +357,7 @@ const mapLayers = [
     id: "goods",
     parent: "viewbox",
     children: ["goodsCells", "goodsTraffic", "goodsBurgs", "goodsIcons"].map(id => ({ id, tag: "g" })),
+    icons: () => ["goods"],
     draw: drawGoods,
     erase: removeGoods
   }),
@@ -391,13 +369,12 @@ const mapLayers = [
   }),
   new Layer({
     id: "trade",
-    element: "tradeAnimation",
     parent: "viewbox",
     keepContent: true,
     draw: () => TradeAnimation.start(),
     erase: () => TradeAnimation.stop()
   }),
-  new Layer({ id: "precipitation", element: "prec", parent: "viewbox", draw: drawPrecipitation }),
+  new Layer({ id: "precipitation", parent: "viewbox", draw: drawPrecipitation }),
   new Layer({
     id: "population",
     parent: "viewbox",
@@ -411,18 +388,18 @@ const mapLayers = [
     draw: drawEmblems,
     erase: removeEmblems
   }),
-  new Layer({ id: "burgIcons", parent: "viewbox", draw: drawBurgIcons }),
+  new Layer({ id: "burgIcons", parent: "viewbox", icons: getBurgIconSets, draw: drawBurgIcons }),
   new Layer({
     id: "labels",
     parent: "viewbox",
     draw: drawLabels,
     erase: removeLabels
   }),
-  new Layer({ id: "military", element: "armies", parent: "viewbox", draw: drawMilitary }),
+  new Layer({ id: "military", parent: "viewbox", draw: drawMilitary }),
   new Layer({ id: "fogging", parent: "viewbox", attrs: { mask: "url(#fog)" }, permanent: true, draw: drawFogging }),
   new Layer({ id: "markers", parent: "viewbox", draw: drawMarkers }),
   new Layer({ id: "journeys", parent: "viewbox", draw: drawJourneys }),
-  new Layer({ id: "rulers", element: "ruler", parent: "viewbox", draw: drawMeasurers }),
+  new Layer({ id: "rulers", parent: "viewbox", draw: drawMeasurers }),
   new Layer({ id: "debug", parent: "viewbox", permanent: true, keepContent: true }),
   new Layer({ id: "scaleBar", parent: "map", draw: () => drawScaleBar(), erase: removeScaleBar }),
   new Layer({
