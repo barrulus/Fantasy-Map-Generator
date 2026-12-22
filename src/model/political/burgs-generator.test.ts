@@ -801,6 +801,15 @@ describe("BurgsModule.getPreview — Watabou river and coast", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("still uses FMG urban density to size Watabou cities", async () => {
+    const city = { cell: 0, port: 0 };
+    const before = await params(city);
+    options.map.units.population.urbanization.density = 20;
+    const after = await params(city);
+    expect(Number(after.get("size"))).toBeLessThan(Number(before.get("size")));
+    expect(after.get("population")).toBe(before.get("population"));
+  });
+
   it.each([
     { name: "coastal port before the river mouth", cell: 1, port: 3, river: "1", coast: "1" },
     { name: "coastal port at the river mouth", cell: 2, port: 3, river: "1", coast: "1" },

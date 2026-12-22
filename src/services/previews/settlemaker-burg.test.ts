@@ -42,8 +42,9 @@ describe("measured-water rollout", () => {
   ])("exports measured water by default for population %s", async (population, radius) => {
     await preview(population);
     expect(mocks.survey).toHaveBeenCalledWith(expect.anything(), [], radius, undefined, undefined);
-    expect(mocks.url.mock.calls[0][1]).toMatchObject({
-      urbanDensity: 8,
+    const options = mocks.url.mock.calls[0][1];
+    expect(options).not.toHaveProperty("urbanDensity");
+    expect(options).toMatchObject({
       trade: true,
       baseUrl: "https://settlemaker.com/fmg",
       waterSurvey: { waterContext: { version: 1 } }
@@ -170,12 +171,12 @@ describe("settlement water relations", () => {
     });
   });
 
-  it("chooses the nearest neighbouring river without requiring a port", async () => {
+  it("uses a neighbouring river for a port or shoreline but leaves inland rivers in place", async () => {
     vi.stubGlobal("pack", {
       cells: {
-        haven: [0],
+        haven: [3],
         harbor: [0],
-        f: [0],
+        f: [0, 0, 0, 1],
         r: [0, 8, 9],
         c: [[1, 2]],
         p: [
@@ -184,11 +185,15 @@ describe("settlement water relations", () => {
           [2, 0]
         ]
       },
-      features: []
+      features: [{}, { type: "lake" }]
     });
     const { burgWaterfront } = await import("@/services/previews/settlemaker-burg");
-    expect(burgWaterfront({ cell: 0, port: 0, x: 0, y: 0 } as Burg)).toEqual({ riverId: "9" });
+    const inland = { cell: 0, port: 0, x: 0, y: 0 } as Burg;
+    expect(burgWaterfront(inland)).toBeUndefined();
     expect(burgWaterfront({ cell: 1, port: 0, x: 10, y: 0 } as Burg)).toEqual({ riverId: "8" });
+    expect(burgWaterfront({ ...inland, port: 1 })).toEqual({ riverId: "9" });
+    pack.cells.harbor[0] = 1;
+    expect(burgWaterfront(inland)).toEqual({ riverId: "9", shoreKind: "lake", shoreFeatureId: "1" });
   });
 
   it("passes a coastal port's original river to the survey even beyond ordinary coverage", async () => {

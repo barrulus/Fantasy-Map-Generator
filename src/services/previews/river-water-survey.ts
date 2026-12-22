@@ -122,7 +122,7 @@ export function surveyRiver(
       widthFactor: river.widthFactor,
       startingWidth: river.sourceWidth
     });
-    return Rivers.getWidth(offset) * 1000;
+    return Rivers.getUnroundedWidth(offset) * 1000;
   });
   if (course.some(p => !Number.isFinite(p[0]) || !Number.isFinite(p[1])))
     return { rivers: [], omitted: true, unlocated: true };

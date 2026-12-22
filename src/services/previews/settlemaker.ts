@@ -28,14 +28,12 @@ export interface AzgaarBurgInput {
   culture?: string;
   elevation?: number;
   temperature?: number;
-  roadBearings?: SettlemakerRoadBearing[];
+  roadBearings: SettlemakerRoadBearing[];
   oceanBearing?: number;
   harbourSize?: "large" | "small";
   harbourWaterKind?: "ocean" | "lake" | "river";
   harbourRiverId?: string;
   waterfront?: { riverId?: string; shoreKind?: "ocean" | "lake"; shoreFeatureId?: string };
-  urbanDensity?: number;
-  coreCapacity?: number;
   coastlineGeometry?: Array<Array<{ x: number; y: number }>>;
   rivers?: RiverSurvey[];
   waterContext?: WaterContext;
@@ -50,22 +48,11 @@ export interface AzgaarBurgInput {
  */
 const ROUTE_CLASSES = new Set(["royal", "main", "market", "town", "local", "trail", "footpath"]);
 
-/**
- * Land groups, and the class to assume for a route carrying no type or a custom one. Anything
- * outside this map is dropped: settlemaker's classRank returns -1 for an unknown class and
- * -1 <= classRank("local"), so an unrecognised value is silently drawn as a road, never rejected.
- * traderoutes are maritime lanes in this fork, not land roads — see SEA_TRADE_GROUPS.
- */
-export const LAND_ROUTE_KINDS: Record<string, "main" | "trail"> = { roads: "main", trails: "trail" };
+const NON_LAND_GROUPS = new Set(["searoutes", "airroutes", "traderoutes"]);
 
-/**
- * Project the available burg context onto the URL API 2.4.0 contract.
- * Context has no filled water polygons, so use the supported oceanBearing fallback.
- */
 export function toSettlemakerInput(
   ctx: BurgContext,
   opts: {
-    urbanDensity?: number;
     trade?: boolean;
     harbourWaterKind?: AzgaarBurgInput["harbourWaterKind"];
     harbourRiverId?: string;
@@ -88,14 +75,16 @@ export function toSettlemakerInput(
     capital: burg.capital,
     // [] means "genuinely no roads"; omitting would make settlemaker invent gates.
     roadBearings: ctx.approaches.flatMap(a => {
-      const fallback = LAND_ROUTE_KINDS[a.group];
-      if (!fallback) return [];
+      const custom = a.group !== "roads" && a.group !== "trails";
+      if (NON_LAND_GROUPS.has(a.group) || (custom && a.overWater)) return [];
+      const trail = a.group === "trails" || (custom && (a.type === "trail" || a.type === "footpath"));
+      const fallback = trail ? "trail" : "main";
       return [
         {
           bearing_deg: a.bearingDeg,
           route_id: String(a.routeId),
           kind: a.type && ROUTE_CLASSES.has(a.type) ? (a.type as LandRouteClass) : fallback,
-          group: a.group as "roads" | "trails",
+          group: trail ? "trails" : "roads",
           through: a.through,
           ...(a.corridor && { relief: a.corridor.relief, followsRiver: a.corridor.followsRiver })
         }
@@ -112,7 +101,6 @@ export function toSettlemakerInput(
   if (burg.culture) input.culture = burg.culture;
   input.elevation = terrain.elevationM;
   input.temperature = climate.temperatureC;
-  if (Number.isFinite(opts.urbanDensity) && opts.urbanDensity! > 0) input.urbanDensity = opts.urbanDensity;
   if (opts.trade) input.trade = true;
 
   return input;
@@ -124,8 +112,16 @@ export const URL_PAYLOAD_VERSION = 1;
 export const MAX_ENCODED_PAYLOAD_BYTES = 8192;
 
 /** JSON → UTF-8 → deflate-raw → base64url, per url-api.md §3. */
-export async function encodeJsonParam(value: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
+async function encodeJsonParam(value: unknown): Promise<string> {
+  if (typeof CompressionStream === "undefined")
+    throw new Error("Settlemaker previews require browser compression support");
+  const json = JSON.stringify(value, (key, field: unknown) => {
+    if (key === "urbanDensity") return undefined; // Older imported payloads can still carry it.
+    if (typeof field === "number" && !Number.isFinite(field))
+      throw new Error(`Invalid number in Settlemaker input (${key})`);
+    return field;
+  });
+  const bytes = new TextEncoder().encode(json);
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
   const packed = new Uint8Array(await new Response(stream).arrayBuffer());
   let bin = "";
@@ -136,22 +132,31 @@ export async function encodeJsonParam(value: unknown): Promise<string> {
 export async function buildSettlemakerUrl(
   ctx: BurgContext,
   opts: {
-    urbanDensity?: number;
     trade?: boolean;
     harbourWaterKind?: AzgaarBurgInput["harbourWaterKind"];
     harbourRiverId?: string;
     waterfront?: AzgaarBurgInput["waterfront"];
     waterSurvey?: WaterSurvey;
     baseUrl?: string;
+    farmland?: boolean;
   }
 ): Promise<{ link: string; preview: string }> {
   const input = toSettlemakerInput(ctx, opts);
   if (opts.waterSurvey) {
-    if (!Number.isFinite(ctx.burg.population) || ctx.burg.population < 1)
-      throw new Error("Measured water requires a positive settlement population");
     Object.assign(input, opts.waterSurvey);
+    if (input.waterContext?.status === "measured") delete input.oceanBearing;
   }
-  const seed = hashSeedToInt(ctx.burg.seedKey);
+  return encodeSettlemakerUrl(input, hashSeedToInt(ctx.burg.seedKey), opts);
+}
+
+export async function encodeSettlemakerUrl(
+  input: AzgaarBurgInput,
+  seed: number,
+  { baseUrl = SETTLEMAKER_BASE_URL, farmland }: { baseUrl?: string; farmland?: boolean } = {}
+): Promise<{ link: string; preview: string }> {
+  if (!input.name?.trim()) throw new Error("Settlemaker requires a settlement name");
+  if (!Number.isSafeInteger(input.population) || input.population < 1)
+    throw new Error("Settlemaker requires a positive whole population");
 
   const compact = Boolean(input.coastlineGeometry || input.rivers);
   const burg = compact
@@ -174,7 +179,10 @@ export async function buildSettlemakerUrl(
     burg,
     seed
   });
-  const separator = encoded.length > MAX_ENCODED_PAYLOAD_BYTES ? "#" : "?";
-  const link = `${opts.baseUrl ?? SETTLEMAKER_BASE_URL}${separator}i=${encoded}`;
+  const url = new URL(baseUrl);
+  if (encoded.length > MAX_ENCODED_PAYLOAD_BYTES) url.hash = `i=${encoded}`;
+  else url.searchParams.set("i", encoded);
+  if (farmland !== undefined) url.searchParams.set("farmland", farmland ? "1" : "0");
+  const link = url.href;
   return { link, preview: link };
 }

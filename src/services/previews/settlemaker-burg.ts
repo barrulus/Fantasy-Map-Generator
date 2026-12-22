@@ -19,8 +19,12 @@ export function waterSurveyRadius(population: number, override?: number): number
 
 export function burgWaterfront(burg: Burg): AzgaarBurgInput["waterfront"] {
   const { cells, features } = pack;
-  const neighbours = cells.c?.[burg.cell] ?? [];
   const ownRiver = cells.r[burg.cell];
+  const shore = cells.harbor[burg.cell] > 0 ? features[cells.f[cells.haven[burg.cell]]] : undefined;
+  const shoreKind = shore?.type === "ocean" || shore?.type === "lake" ? shore.type : undefined;
+  // Inland neighbours are surveyed in place. A waterfront would move their river into town.
+  if (!ownRiver && !burg.port && !shoreKind) return undefined;
+  const neighbours = cells.c?.[burg.cell] ?? [];
   const riverCell = ownRiver
     ? burg.cell
     : neighbours
@@ -29,8 +33,6 @@ export function burgWaterfront(burg: Burg): AzgaarBurgInput["waterfront"] {
           const distance = (cell: number) => Math.hypot(cells.p[cell][0] - burg.x, cells.p[cell][1] - burg.y);
           return distance(a) - distance(b) || a - b;
         })[0];
-  const shore = cells.harbor[burg.cell] > 0 ? features[cells.f[cells.haven[burg.cell]]] : undefined;
-  const shoreKind = shore?.type === "ocean" || shore?.type === "lake" ? shore.type : undefined;
   if (riverCell === undefined && !shoreKind) return undefined;
   return {
     ...(riverCell !== undefined && { riverId: String(cells.r[riverCell]) }),
@@ -46,12 +48,12 @@ export function harbourWaterKind(burg: Burg): AzgaarBurgInput["harbourWaterKind"
 
 export async function createSettlemakerPreview(
   burg: Burg,
-  surveyOptions: { surveyRadiusM?: number } = {}
+  surveyOptions: { surveyRadiusM?: number; farmland?: boolean } = {}
 ): Promise<{ link: string; preview: string }> {
   const ctx = buildBurgContext(burg);
   const opts = {
-    urbanDensity: options.map.units.population.urbanization.density,
-    trade: burg.tradeRole === "hub"
+    trade: burg.tradeRole === "hub",
+    farmland: surveyOptions.farmland
   };
   if (ctx.burg.population < 1) return buildSettlemakerUrl(ctx, opts);
   const endpoint = new URL(MEASURED_WATER_RENDERER);

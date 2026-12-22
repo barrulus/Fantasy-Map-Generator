@@ -1,16 +1,18 @@
 // @vitest-environment node
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BurgContext } from "@/model/physical/burg-context";
+import { buildBurgContext } from "@/model/physical/burg-context";
+import original from "@/services/previews/fixtures/aujastaths.json";
 import {
   buildSettlemakerUrl,
+  encodeSettlemakerUrl,
   MAX_ENCODED_PAYLOAD_BYTES,
   SETTLEMAKER_BASE_URL,
   toSettlemakerInput
 } from "@/services/previews/settlemaker";
+import { burgWaterfront } from "@/services/previews/settlemaker-burg";
 import { WaterSurveyIndex } from "@/services/previews/water-survey";
-
-// Stub WARN global to suppress console output in tests
 
 const ctx = (over: Partial<BurgContext> = {}): BurgContext =>
   ({
@@ -226,17 +228,9 @@ describe("toSettlemakerInput", () => {
     expect("roadBearings" in input).toBe(true);
   });
 
-  it("passes urbanDensity only when positive, and trade only when true", () => {
-    expect(toSettlemakerInput(ctx(), { urbanDensity: 8, trade: true })).toMatchObject({
-      urbanDensity: 8,
-      trade: true
-    });
-    const off = toSettlemakerInput(ctx(), { urbanDensity: 0, trade: false });
-    expect("urbanDensity" in off).toBe(false);
-    expect("trade" in off).toBe(false);
-  });
-  it.each([NaN, Infinity, -Infinity, -1, 0])("omits invalid household density %s", urbanDensity => {
-    expect(toSettlemakerInput(ctx(), { urbanDensity }).urbanDensity).toBeUndefined();
+  it("only sends trade for trade hubs", () => {
+    expect(toSettlemakerInput(ctx(), { trade: true })).toHaveProperty("trade", true);
+    expect(toSettlemakerInput(ctx(), { trade: false })).not.toHaveProperty("trade");
   });
 });
 
@@ -292,37 +286,41 @@ describe("buildSettlemakerUrl", () => {
     expect(burg.waterContext.omittedRivers).toBeUndefined();
   });
 
-  it("carries an oversized river course in the fragment without deleting geometry", async () => {
-    const centreline = Array.from({ length: 8000 }, (_, i) => ({ x: Math.sin(i) * 4000, y: Math.cos(i) * 4000 }));
-    const { link, preview } = await buildSettlemakerUrl(ctx({ burg: { ...ctx().burg, population: 16973 } }), {
-      waterSurvey: {
-        waterContext: {
-          version: 1,
-          status: "measured",
-          coordinateSpace: "burg-local-metres",
-          surveyRadiusM: 4000,
-          geometryErrorM: 0.5,
-          bodies: []
-        },
-        coastlineGeometry: [],
-        rivers: [
-          {
-            centreline,
-            widthM: 20,
-            widthsM: centreline.map(() => 20),
-            widthSource: "fmg-local-width-model",
-            meander: false
-          }
-        ]
-      }
-    });
-    expect(link).toBe(preview);
-    expect(new URL(link).search).toBe("");
-    expect(new URL(link).hash.startsWith("#i=")).toBe(true);
-    expect((await decodeIParam(link)).burg.rivers[0].centreline).toEqual(centreline);
-  });
+  it.each([undefined, true, false])(
+    "carries oversized river geometry after the farmland override %s",
+    async farmland => {
+      const centreline = Array.from({ length: 8000 }, (_, i) => ({ x: Math.sin(i) * 4000, y: Math.cos(i) * 4000 }));
+      const { link, preview } = await buildSettlemakerUrl(ctx({ burg: { ...ctx().burg, population: 16973 } }), {
+        farmland,
+        waterSurvey: {
+          waterContext: {
+            version: 1,
+            status: "measured",
+            coordinateSpace: "burg-local-metres",
+            surveyRadiusM: 4000,
+            geometryErrorM: 0.5,
+            bodies: []
+          },
+          coastlineGeometry: [],
+          rivers: [
+            {
+              centreline,
+              widthM: 20,
+              widthsM: centreline.map(() => 20),
+              widthSource: "fmg-local-width-model",
+              meander: false
+            }
+          ]
+        }
+      });
+      expect(link).toBe(preview);
+      expect(new URL(link).search).toBe(farmland === undefined ? "" : `?farmland=${Number(farmland)}`);
+      expect(new URL(link).hash.startsWith("#i=")).toBe(true);
+      expect((await decodeIParam(link)).burg.rivers[0].centreline).toEqual(centreline);
+    }
+  );
 
-  it("round-trips an authoritative empty water survey alongside the legacy bearing", async () => {
+  it("uses an authoritative empty survey without a second, direction-only coast", async () => {
     const { link, preview } = await buildSettlemakerUrl(ctx(), {
       baseUrl: "https://renderer.example/fmg",
       waterSurvey: {
@@ -339,10 +337,11 @@ describe("buildSettlemakerUrl", () => {
     });
     expect(new URL(link).origin).toBe("https://renderer.example");
     expect(preview).toBe(link);
-    expect((await decodeIParam(link)).burg).toMatchObject({
+    const { burg } = await decodeIParam(link);
+    expect(burg).not.toHaveProperty("oceanBearing");
+    expect(burg).toMatchObject({
       waterContext: { version: 1, status: "measured", bodies: [] },
-      coastlineGeometry: [],
-      oceanBearing: 200
+      coastlineGeometry: []
     });
   });
 
@@ -447,7 +446,7 @@ describe("buildSettlemakerUrl", () => {
     expect(c.seed).not.toBe(a.seed);
   });
 
-  it("uses the same chrome-free URL for link and preview", async () => {
+  it("uses the same URL for link and preview", async () => {
     const { link, preview } = await buildSettlemakerUrl(ctx(), {});
     expect(preview).toBe(link);
   });
@@ -492,7 +491,7 @@ describe("buildSettlemakerUrl", () => {
         burg: { ...ctx().burg, culture },
         approaches
       }),
-      { urbanDensity: 8, trade: true }
+      { trade: true }
     );
     expect(new URLSearchParams(new URL(link).hash.slice(1)).get("i")!.length).toBeGreaterThan(
       MAX_ENCODED_PAYLOAD_BYTES
@@ -511,5 +510,190 @@ describe("buildSettlemakerUrl", () => {
     } finally {
       globalThis.CompressionStream = original;
     }
+  });
+});
+
+describe("Settlemaker integration", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rebuilds Aujastaths from its Fornrike approaches without importing the neighbouring river", async () => {
+    const { burg, seed } = await decodeIParam(original.url);
+    const source = {
+      i: 179,
+      name: "Aujastaths",
+      population: 13.044,
+      culture: 9,
+      walls: 1,
+      plaza: 1,
+      temple: 1,
+      cell: 0,
+      x: 392.83,
+      y: 608.64
+    };
+    // Fornrike route points with local cell indices and a simplified terrain window.
+    const p = [
+      [source.x, source.y],
+      [391.41, 610.67],
+      [392.41, 606.91],
+      [394.24, 606.57],
+      [395.6, 608.64]
+    ];
+    const points = p.map((xy, i) => [...xy, i]);
+    vi.stubGlobal("options", {
+      map: {
+        seed: "307381238",
+        units: {
+          distance: { unit: "mi", scale: 3 },
+          height: { exponent: 2 },
+          population: { scale: 1000, urbanization: { rate: 1, density: 10 } }
+        }
+      }
+    });
+    vi.stubGlobal("grid", { cells: { temp: [22] } });
+    vi.stubGlobal("pack", {
+      cells: {
+        p,
+        c: [[1, 2, 3, 4], [0], [0], [0], [0]],
+        h: p.map(() => 23),
+        r: [0, 0, 0, 0, 1712],
+        g: p.map(() => 0),
+        biome: p.map(() => 0),
+        harbor: [],
+        haven: [],
+        f: [],
+        routes: { 0: { 1: 275, 2: 275, 3: 1302 } }
+      },
+      features: [],
+      biomes: [{ name: "Tropical rainforest" }],
+      cultures: { 9: { name: "Rohand" } },
+      routes: [
+        { i: 275, group: "roads", type: "market", points: [points[1], points[0], points[2]] },
+        { i: 1302, group: "trails", type: "trail", points: [points[2], points[3], points[0]] }
+      ]
+    });
+    const generate = () =>
+      buildSettlemakerUrl(buildBurgContext(source), {
+        waterfront: burgWaterfront(source),
+        waterSurvey: {
+          coastlineGeometry: [],
+          waterContext: {
+            version: 1,
+            status: "measured",
+            coordinateSpace: "burg-local-metres",
+            surveyRadiusM: 8000,
+            geometryErrorM: 0.5,
+            bodies: []
+          }
+        }
+      });
+    const { link } = await generate();
+    options.map.units.population.urbanization.density = 20;
+    expect(await generate()).toEqual({ link, preview: link });
+    delete burg.rivers;
+    delete burg.waterfront;
+    delete burg.urbanDensity;
+    delete burg.waterContext.omittedRivers;
+    expect(await decodeIParam(link)).toEqual({ v: 1, seed, geometryEncoding: "xy-tuples", burg });
+    expect(toSettlemakerInput(buildBurgContext({ ...source, port: 17, capital: 2 }), {})).toMatchObject({
+      port: true,
+      capital: true
+    });
+  });
+
+  it("preserves the full original Aujastaths survey and drops only retired density when re-encoding", async () => {
+    const { burg, seed } = await decodeIParam(original.url);
+    expect(burg).toMatchObject({
+      name: "Aujastaths",
+      population: 13044,
+      culture: "Rohand",
+      biome: "Tropical rainforest",
+      temperature: 22,
+      elevation: 25,
+      urbanDensity: 10,
+      walls: true,
+      plaza: true,
+      temple: true,
+      waterfront: { riverId: "1712" },
+      waterContext: { surveyRadiusM: 8000 }
+    });
+    expect(seed).toBe(1522852863);
+    expect(burg.roadBearings).toMatchObject([
+      { route_id: "1302", kind: "trail", through: false, bearing_deg: expect.closeTo(34.2611, 4) },
+      { route_id: "275", kind: "market", through: true, bearing_deg: expect.closeTo(214.9731, 4) },
+      { route_id: "275", kind: "market", through: true, bearing_deg: expect.closeTo(346.354, 4) }
+    ]);
+    expect(burg.rivers[0].centreline).toHaveLength(84);
+    const { link, preview } = await encodeSettlemakerUrl(burg, seed);
+    expect(preview).toBe(link);
+    const { urbanDensity, ...expected } = burg;
+    expect(urbanDensity).toBe(10);
+    expect(await decodeIParam(link)).toEqual({ v: 1, geometryEncoding: "xy-tuples", seed, burg: expected });
+  });
+
+  it.each([
+    ["Small village", 500, 42],
+    ["Boundary", 1000, 42],
+    ["Boundary", 1001, 42],
+    ["Harbridge", 111400, 19],
+    ["Large city", 114400, 42]
+  ] as const)("leaves renderer defaults unset for %s (%i)", async (name, population, seed) => {
+    const input = toSettlemakerInput(
+      ctx({
+        burg: { ...ctx().burg, name, population, port: false },
+        hydrology: { coastal: false, lakeside: false, rivers: [], waterFeatures: [] }
+      }),
+      {}
+    );
+    if (name === "Harbridge")
+      input.roadBearings = [{ bearing_deg: 45, group: "roads", route_id: "1", kind: "main", through: true }];
+    const { link, preview } = await encodeSettlemakerUrl(input, seed);
+    expect(link).toBe(preview);
+    expect(link).toMatch(/^https:\/\/settlemaker\.com\/fmg\?i=[A-Za-z0-9_-]+$/);
+    expect(await decodeIParam(link)).toEqual({ v: 1, seed, burg: input });
+    for (const key of [
+      "engine",
+      "farmland",
+      "theme",
+      "colours",
+      "geographyLocked",
+      "planner",
+      "detail",
+      "urbanDensity",
+      "centreOccupancy",
+      "edgeOccupancy"
+    ])
+      expect(input).not.toHaveProperty(key);
+    if (name !== "Harbridge") expect(input.roadBearings).toEqual([]);
+  });
+
+  it("keeps custom land approaches and excludes water crossings in custom groups", () => {
+    const input = toSettlemakerInput(
+      ctx({
+        approaches: [
+          { routeId: 0, group: "route-local", type: "footpath", bearingDeg: 25, through: false },
+          { routeId: 7, group: "route-bridleway", bearingDeg: 60, through: false },
+          { routeId: 8, group: "route-ferry", bearingDeg: 80, through: false, overWater: true }
+        ]
+      }),
+      {}
+    );
+    expect(input.roadBearings).toEqual([
+      { route_id: "0", group: "trails", kind: "footpath", bearing_deg: 25, through: false },
+      { route_id: "7", group: "roads", kind: "main", bearing_deg: 60, through: false }
+    ]);
+  });
+
+  it.each([false, true])("sets farmland only on explicit request (%s)", async farmland => {
+    const { link, preview } = await buildSettlemakerUrl(ctx(), { farmland });
+    expect(preview).toBe(link);
+    expect(new URL(link).searchParams.get("farmland")).toBe(String(Number(farmland)));
+    expect((await decodeIParam(link)).burg).not.toHaveProperty("farmland");
+  });
+
+  it("rejects invalid input before a browser can open a broken preview", async () => {
+    const input = toSettlemakerInput(ctx(), {});
+    await expect(encodeSettlemakerUrl({ ...input, name: " " }, 42)).rejects.toThrow(/name/);
+    await expect(encodeSettlemakerUrl({ ...input, population: 0 }, 42)).rejects.toThrow(/population/);
+    await expect(encodeSettlemakerUrl({ ...input, temperature: NaN }, 42)).rejects.toThrow(/temperature/);
   });
 });

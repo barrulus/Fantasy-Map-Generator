@@ -32,6 +32,7 @@ import { errorText } from "@/utils/string-utils";
 
 let selected: Selection<SVGElement, unknown, null, undefined> | null = null;
 let selectedId: number | null = null;
+let previewRequest: ReturnType<typeof Burgs.getPreview> | undefined;
 let previewTransform: PanZoom = { ...PAN_ZOOM_IDENTITY };
 let previewMaxZoom = MAX_ZOOM;
 let previewCommittedK = 1;
@@ -40,6 +41,13 @@ let previewLayoutLocked = false;
 
 function open(id: number | string): void {
   if (options.app.mode) return;
+  if (selectedId === +id && Dialog.isOpen("burgEditor")) {
+    ensureEl("burgEditor").closest(".dialog-window")?.classList.remove("dialog-minimized");
+    Dialog.open("burgEditor");
+    updateGroupsList();
+    updateBurgValues();
+    return;
+  }
   Dialog.closeAll(".stable");
   Layers.show("burgIcons", "labels");
 
@@ -408,7 +416,7 @@ function editName(): void {
   void Controllers.NameEditor.openPlace("burg", burg.i, {
     owner: "burgEditor",
     onApply: () => {
-      showName(burg);
+      refreshName(burg);
       Layers.draw("labels");
     }
   });
@@ -419,6 +427,7 @@ function changeGroup(this: HTMLSelectElement): void {
   const burg = pack.burgs[id];
   const was = burg.group;
   Burgs.changeGroup(burg, this.value);
+  void updateBurgPreview(burg);
   Layers.draw("burgIcons", "labels");
 
   // a name ends in what the burg is: in another group it may end another way
@@ -426,7 +435,7 @@ function changeGroup(this: HTMLSelectElement): void {
   if (!named) return void Dialog.close(RENAME_OFFER); // an offer for the group it had is stale
   offerRename(burg.name!, named.name, () => {
     Burgs.setName(burg.i, named);
-    if (Dialog.isOpen("burgEditor") && getSelectedId() === burg.i) showName(burg);
+    refreshName(burg);
     Layers.draw("labels");
   });
 }
@@ -440,8 +449,9 @@ function changeCulture(this: HTMLSelectElement): void {
   const burg = pack.burgs[getSelectedId()];
   const { base } = pack.cultures[burg.culture!];
   Burgs.setCulture(burg.i, +this.value);
+  void updateBurgPreview(burg);
   offerNamesIn([{ type: "burg", id: burg.i }], base, () => {
-    if (Dialog.isOpen("burgEditor") && getSelectedId() === burg.i) showName(burg);
+    refreshName(burg);
     Layers.draw("labels");
   });
 }
@@ -511,6 +521,7 @@ function changeTradeRole(this: HTMLSelectElement): void {
   Routes.rebuildTradeRoutes();
   Layers.draw("routes");
   updateTradeRoleControl(burg); // refresh the Auto label with the recomputed role
+  void updateBurgPreview(burg);
 }
 
 function toggleFlying(burgId: number): void {
@@ -747,41 +758,44 @@ function getPreviewTextureBudgetK(): number {
 }
 
 async function updateBurgPreview(burg: Burg): Promise<void> {
-  const { preview, error } = await Burgs.getPreview(burg);
+  const request = Burgs.getPreview(burg);
+  previewRequest = request;
+  const { preview, error } = await request;
+  if (request !== previewRequest || !Dialog.isOpen("burgEditor")) return;
+
+  const container = ensureEl("burgPreviewObject");
   if (!preview) {
+    clearTimeout(previewSettleTimer);
     ensureEl("burgPreviewSection").style.display = error ? "block" : "none";
-    ensureEl("burgPreviewObject").textContent = error ?? "";
+    container.textContent = error ?? "";
     return;
   }
 
   ensureEl("burgPreviewSection").style.display = "block";
+  if (container.querySelector("iframe")?.getAttribute("src") === preview) return;
 
-  // recreate the element to force reload (Chrome bug)
-  const container = ensureEl("burgPreviewObject");
-  container.innerHTML = "";
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
-  frame.src = preview;
-  container.insertBefore(frame, null);
-
-  previewLayoutLocked = preview.includes("watabou.github.io");
+  previewLayoutLocked = /^https?:\/\/watabou\.github\.io\//i.test(preview);
   if (previewLayoutLocked) {
     const supersample = Math.max(1, Math.min(4, getPreviewTextureBudgetK()));
     previewCommittedK = supersample;
-    frame.style.width = `${supersample * 100}%`;
-    frame.style.height = `${supersample * 100}%`;
     previewMaxZoom = Math.min(MAX_ZOOM, supersample * 2.5);
   } else {
     previewCommittedK = 1;
     previewMaxZoom = MAX_ZOOM;
   }
+  frame.style.width = frame.style.height = `${previewCommittedK * 100}%`;
+  frame.src = preview;
+  container.replaceChildren(frame);
   resetPreviewZoom();
 }
 
 async function openBurgLink(): Promise<void> {
-  const id = getSelectedId();
-  const burg = pack.burgs[id];
-  const { link, error } = await Burgs.getPreview(burg);
+  const request = previewRequest;
+  if (!request) return;
+  const { link, error } = await request;
+  if (request !== previewRequest) return;
   if (link) openURL(link);
   else if (error) tip(error, true, "error", 8000);
 }
@@ -789,12 +803,16 @@ async function openBurgLink(): Promise<void> {
 async function setCustomPreview(): Promise<void> {
   const id = getSelectedId();
   const burg = pack.burgs[id];
-  const current = (await Burgs.getPreview(burg)).link || "";
+  const request = previewRequest;
+  if (!request) return;
+  const current = (await request).link || "";
+  if (request !== previewRequest) return;
 
   Dialog.prompt(
     "Provide custom URL to the burg map. It can be a link to a generator or just an image. Leave empty to use the default map preview",
     { default: current, required: false },
     link => {
+      if (selectedId !== id) return;
       try {
         Burgs.setLink(id, String(link ?? ""));
       } catch (error) {
@@ -841,6 +859,7 @@ function toggleRelocateBurg(): void {
 function relocateBurgOnClick(this: SVGGElement, event: MouseEvent): void {
   const [x, y] = getPointer(event, this);
   if (!tryEdit(() => Burgs.move(getSelectedId(), x, y))) return;
+  updateBurgValues();
   Layers.draw("burgIcons", "labels", "routes", "goods", "markets", "trade");
   if (event.shiftKey === false) toggleRelocateBurg();
 }
@@ -897,8 +916,16 @@ function closeBurgEditor(): void {
   clearTimeout(previewSettleTimer);
   if (ensureEl("burgRelocate").classList.contains("pressed")) toggleRelocateBurg();
   selected = null;
+  selectedId = null;
+  previewRequest = undefined;
   ensureEl("burgPreviewObject").replaceChildren();
   Dialog.destroy("burgEditor");
 }
 
-export const BurgEditor = { open, refreshName: () => showName(pack.burgs[getSelectedId()]) };
+function refreshName(burg = selectedId === null ? undefined : pack.burgs[selectedId]): void {
+  if (!burg || selectedId !== burg.i || !Dialog.isOpen("burgEditor")) return;
+  showName(burg);
+  void updateBurgPreview(burg);
+}
+
+export const BurgEditor = { open, refreshName };
