@@ -1,6 +1,7 @@
 import { Markets } from "@/model/economy/markets-generator";
 import type { Burg } from "@/model/political/burgs-generator";
 import { getKmInDistanceUnit } from "@/model/units";
+import { isWater } from "@/utils/height-utils";
 import { rn } from "@/utils/number-utils";
 /** Compass bearing in degrees, 0 = N, clockwise, on SVG coordinates where y grows downward. */
 export function compassBearing(dx: number, dy: number): number {
@@ -108,6 +109,7 @@ export interface Approach {
   name?: string;
   bearingDeg: number;
   neighbourCell?: number;
+  overWater?: boolean;
   through: boolean;
   corridor?: Corridor;
 }
@@ -138,10 +140,14 @@ export function readApproaches(
     const route = routeById.get(routeId);
     if (!route) continue;
     const neighbourCell = Number(neighbourKey);
-    const points = route.points;
-    const at = points?.findIndex(point => point[2] === center) ?? -1;
-    const origin = at >= 0 ? points![at] : [cx, cy];
-    const p = points?.find(point => point[2] === neighbourCell) ?? cellsP[neighbourCell];
+    const points = route.points ?? [];
+    const at = approachIndex(
+      points.map(point => point[2]),
+      center,
+      neighbourCell
+    );
+    const origin = points[at] ?? [cx, cy];
+    const p = at < 0 ? cellsP[neighbourCell] : points[points[at - 1]?.[2] === neighbourCell ? at - 1 : at + 1];
     if (!p) continue;
     approaches.push({
       routeId,
@@ -562,21 +568,22 @@ export function readCorridor(input: {
   return { sampledKm, elevationDeltaM, maxGradient, relief, followsRiver, riverId, biomes, minTempC };
 }
 
+// An edited route can visit the same cell more than once.
+function approachIndex(cells: number[], center: number, neighbour: number): number {
+  return cells.findIndex((cell, i) => cell === center && (cells[i - 1] === neighbour || cells[i + 1] === neighbour));
+}
+
 /**
  * A route's cells run end to end, so a through-route has two arms at the burg. Sample the
  * requested side; without a side, use the longer arm for existing callers.
  */
 export function orderRouteCellsOutward(routeCells: number[], center: number, neighbour?: number): number[] {
-  const at = routeCells.indexOf(center);
-  if (at === -1) return [center];
+  const at = neighbour === undefined ? routeCells.indexOf(center) : approachIndex(routeCells, center, neighbour);
+  if (at === -1) return neighbour !== undefined && routeCells.includes(center) ? [center, neighbour] : [center];
 
   const backward = routeCells.slice(0, at + 1).reverse();
   const forward = routeCells.slice(at);
-  if (neighbour !== undefined) {
-    if (backward[1] === neighbour) return backward;
-    if (forward[1] === neighbour) return forward;
-    return [center, neighbour];
-  }
+  if (neighbour !== undefined) return backward[1] === neighbour ? backward : forward;
   return backward.length >= forward.length ? backward : forward;
 }
 
@@ -617,6 +624,7 @@ export function buildBurgContext(burg: Burg): BurgContext {
   const windowCells = new Set(win.cellIds);
   const heightExponent = options.map.units.height.exponent;
   for (const approach of approaches) {
+    if (approach.neighbourCell !== undefined && isWater(approach.neighbourCell, pack)) approach.overWater = true;
     const route = routeById.get(approach.routeId);
     const routeCells = route?.points?.map(point => point[2]) ?? route?.cells ?? [];
     const outward = orderRouteCellsOutward(routeCells, cell, approach.neighbourCell);

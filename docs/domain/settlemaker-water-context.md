@@ -21,8 +21,21 @@ Production endpoints must use HTTPS and the `/fmg` path, without a query or
 fragment. Any custom endpoint must support water-context v1 for both villages
 and cities. Both embedded and external settlement previews use the same URL,
 and every positive population uses the measured contract. Previously saved
-bearing-only URLs cannot recover river geometry; reopen the burg preview from
+bearing-only URLs cannot recover river geometry. Reopen the burg preview from
 the source map to create a new URL.
+
+FMG leaves rendering detail, geography locking, engine, planner, theme, colours
+and farmland to Settlemaker. Automatic farmland is full through 1,000 residents
+and compact above that. Pass `{farmland: true}` or `{farmland: false}` to
+`createSettlemakerPreview` for an explicit override. The query parameter
+precedes any payload fragment. FMG omits the retired `urbanDensity` field
+and leaves centre and edge occupancy automatic. Other generators can still
+use FMG's urban density setting.
+
+The burg editor fits the iframe to the preview viewport. It retains the frame
+and zoom while the URL stays the same, ignores superseded requests and opens
+the full link from the active request. Settlemaker manages progressive detail
+in the embed and exposes its editing controls in a separate tab.
 
 Villages initially reserve 6 km. Cities start at 8 km and scale with population
 (16 km for 173,976 residents, 26 km for 500,000). The reserve allows waterfront
@@ -74,7 +87,8 @@ geometry out of the HTTP request without dropping any water data.
   equality with the midpoint of separately offset and rounded painted banks.
 - Evaluate the existing physical width model at every original course point
   using cumulative discharge and the full-course point index. Convert those
-  kilometre-valued model widths with `* 1000`; map-unit conversion applies only
+  kilometre-valued model widths with `* 1000` before any display rounding so
+  narrow reaches retain their width. Map-unit conversion applies only
   to coordinates. Interpolate widths linearly in each cubic segment's parameter
   at adaptive stations, retaining the original anchor widths. `widthsM` carries
   this profile and `widthM` is its nearest-burg fallback. Neither uses
@@ -97,8 +111,10 @@ geometry out of the HTTP request without dropping any water data.
   remain in the original burg-local frame. Available positive-width reaches are
   retained when an associated river has an unavailable source tip; omitted tips
   still produce a width warning.
-- Send `waterfront` independently of port status. Prefer the river in the burg's
-  cell, otherwise the nearest immediate neighbouring river cell. Include
+- Send `waterfront` for a river in the burg's own cell. Only ports and
+  shoreline settlements can fall back to the nearest neighbouring river cell.
+  Other inland settlements retain just the geometry intersecting the local survey.
+  Measured surveys omit the fallback `oceanBearing`. Include
   `riverId`, plus `shoreKind` and `shoreFeatureId` for an adjacent ocean or lake.
   These semantic relationships let Settlemaker align water with the settlement
   while retaining its measured source geometry and recording the approximation.
@@ -109,11 +125,11 @@ geometry out of the HTTP request without dropping any water data.
   ocean ID does not turn a river port
   into an ocean harbour. This identifies the local water type, not bathymetry
   or a military role; FMG's `Naval` burg type only means it is a port.
-- Keep the compressed version-1 `i` envelope. Geometry uses
-  `geometryEncoding: "xy-tuples"`: coast vertices and river centreline points are
+- Keep the version-1 `i` envelope encoded as UTF-8, raw DEFLATE and unpadded
+  Base64URL. With `geometryEncoding: "xy-tuples"`, coast vertices and river centreline points are
   lossless `[x, y]` pairs. Encoded values up to 8192 characters use `?i=`, larger
   values use `#i=` for both embedded and external previews. Compression or survey
-  failures remain visible; there is no geometry-dropping flat-URL fallback.
+  failures remain visible in the editor.
 
 Surveys extending beyond the map rectangle fail explicitly; wrapped geography
 is not inferred. The associated-shore search is bounded by the available map
@@ -127,6 +143,10 @@ frame/coverage validation, input precedence and visible iframe diagnostics.
 The FMG sender does not implement those renderer behaviors or an iframe message
 protocol. Verify those behaviors against the supporting release in both
 embedded and external-open flows when changing the integration.
+
+The original compressed Aujastaths fixture preserves the former river 1712
+association for a full codec round trip. The corrected Fornrike export keeps
+the same seed and three land approaches with an empty 8 km survey.
 
 Focused tests cover distance/units, finite lakes and islands, peninsula geometry,
 curve inclusion and precision, narrow channels, union shore measurement, crop

@@ -23,7 +23,7 @@ describe("Lougy river associations", () => {
     expect(relation?.shoreKind).toBe(shoreKind);
     expect(Boolean(burg.port)).toBe(name !== "Hasingsbury");
     const survey = surveyBurgRivers(burg, fixture.metresPerMapUnit, Number(radius), [], String(riverId));
-    if (name !== "Kinglewes") expect(survey.omittedRiverIds).not.toContain(Number(riverId));
+    expect(survey.omittedRiverIds).not.toContain(Number(riverId));
     const reaches = survey.rivers.filter(r => r.id === riverId);
     expect(reaches.length).toBeGreaterThan(0);
     expect(reaches.every(r => r.widthM > 0 && r.widthsM.every(width => width > 0))).toBe(true);

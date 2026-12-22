@@ -15,6 +15,29 @@ const river = { i: 7, cells: [0, 1, 2, 3], widthFactor: 1, sourceWidth: 0.15, wi
 const burg = { x: 0, y: 0 } as Burg;
 
 describe("local model river surveys", () => {
+  it("keeps the narrow Frijaruns upstream of Leitiladals without moving it into inland Aujastaths", () => {
+    const frijaruns = { ...river, i: 1712, cells: [0, 1, 2, 3, 4, 5], widthFactor: 0.612, sourceWidth: 0.05 };
+    vi.stubGlobal("pack", { rivers: [frijaruns] });
+    vi.spyOn(Rivers, "addMeandering").mockReturnValue([
+      [394.26, 604.43, 39],
+      [394.36, 606.36, 49],
+      [397.42, 606.25, 78],
+      [398.2, 608.68, 87],
+      [397.37, 610.5, 137],
+      [399.1, 612.9, 0]
+    ]);
+    const inland = { x: 392.83, y: 608.64 } as Burg;
+    const riverside = { x: 394.24, y: 606.57 } as Burg;
+    const scale = 4828.032;
+    expect(surveyBurgRivers(inland, scale, 8000, [1712])).toEqual({ rivers: [], omittedRiverIds: [] });
+    const { rivers, omittedRiverIds } = surveyBurgRivers(riverside, scale, 8000, [1712], "1712");
+    expect(omittedRiverIds).toEqual([]);
+    expect(rivers).toHaveLength(1);
+    expect(rivers[0].centreline[0].y).toBeLessThan(-8000);
+    expect(rivers[0].centreline.at(-1)!.x).toBeGreaterThan(8000);
+    expect(rivers[0].widthM).toBeCloseTo(4.53, 2);
+  });
+
   it("preserves the deterministic edited course shared with drawing without changing saved anchors", () => {
     vi.stubGlobal("options", { map: { graph: { width: 100, height: 100 } } });
     vi.stubGlobal("pack", {
@@ -181,7 +204,10 @@ describe("local model river surveys", () => {
       [3, 900]
     ]);
     expect(projected.rivers[0].widthsM).toHaveLength(3);
-    expect(projected.rivers[0].widthsM[1]).toBe(Rivers.getWidth(offset.mock.results[2].value) * 1000);
+    expect(projected.rivers[0].widthsM[1]).toBeCloseTo(
+      Rivers.getUnroundedWidth(offset.mock.results[2].value) * 1000,
+      4
+    );
     expect(projected.rivers[0].widthM).toBeLessThan(river.width * 1000);
   });
 
@@ -243,6 +269,30 @@ describe("local model river surveys", () => {
     expect(reach.centreline.every(point => point.y === 20000)).toBe(true);
     expect(reach.centreline[0].x).toBeLessThan(-3000);
     expect(reach.centreline.at(-1)!.x).toBeGreaterThan(3000);
+  });
+
+  it("retains both channels once at a confluence with a river port", () => {
+    const tributary = { ...river, i: 8, cells: [4, 1] };
+    vi.stubGlobal("pack", { rivers: [tributary, river] });
+    vi.spyOn(Rivers, "addMeandering").mockImplementation(cells =>
+      cells === tributary.cells
+        ? [
+            [0, -4000, 60],
+            [0, 0, 90]
+          ]
+        : [
+            [-4000, 0, 100],
+            [0, 0, 190],
+            [4000, 0, 190]
+          ]
+    );
+    const result = surveyBurgRivers({ ...burg, port: 1 }, 1, 3000, [7, 8], "7");
+    expect(result.omittedRiverIds).toEqual([]);
+    expect(result.rivers.map(r => r.id)).toEqual(["7", "8"]);
+    for (const reach of result.rivers) {
+      expect(reach.centreline).toContainEqual({ x: 0, y: 0 });
+      expect(reach.widthsM).toHaveLength(reach.centreline.length);
+    }
   });
 
   it("does not report unrelated malformed rivers as missing beside this burg", () => {

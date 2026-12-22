@@ -231,6 +231,26 @@ describe("readApproaches", () => {
     expect(approaches.every(a => a.through && a.routeId === 1)).toBe(true);
   });
 
+  it("measures the actual exit and its corridor when an edited route revisits the burg", () => {
+    const points = [
+      [-0.5, 0, 5],
+      [-1, 0, 4],
+      [0, 0.5, 5],
+      [0, -1, 7],
+      [1, -1, 8]
+    ];
+    const routes = new Map([[0, { group: "roads", points }]]);
+    const approaches = readApproaches(5, { 5: { 4: 0, 7: 0 } }, cellsP, routes);
+    expect(approaches.map(a => a.bearingDeg)).toEqual([0, 270]);
+    expect(
+      orderRouteCellsOutward(
+        points.map(p => p[2]),
+        5,
+        7
+      )
+    ).toEqual([5, 7, 8]);
+  });
+
   it("returns an empty array for a burg with no routes — never undefined", () => {
     expect(readApproaches(5, {}, cellsP, routeById)).toEqual([]);
     expect(readApproaches(5, { 5: {} }, cellsP, routeById)).toEqual([]);
