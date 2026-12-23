@@ -115,7 +115,9 @@ export function flattenCurve(
         const q = closestPoint(c, a, b);
         return Math.hypot(c.x - q.x, c.y - q.y) <= tolerance;
       });
-    if (flat) {
+    // At a cusp the controls may reverse even below survey precision.
+    const tiny = depth === 24 && p.every(c => Math.hypot(c.x - a.x, c.y - a.y) <= Math.min(tolerance, 1e-7));
+    if (flat || tiny) {
       result.push(b);
       onPoint?.(b, to, p);
       return;

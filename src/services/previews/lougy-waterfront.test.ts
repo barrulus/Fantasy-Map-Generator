@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Lougy river associations", () => {
   it.each([
-    ["Hasingsbury", "16", "ocean", 8000],
+    ["Hasingsbury", "16", undefined, 8000],
     ["Newcester", "49", "ocean", 20000],
     ["Kinglewes", "105", "ocean", 8000],
     ["Helster", "19", undefined, 14000]

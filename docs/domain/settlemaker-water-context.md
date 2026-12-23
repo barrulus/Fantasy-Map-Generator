@@ -20,9 +20,11 @@ VITE_SETTLEMAKER_WATER_CONTEXT_URL=http://127.0.0.1:5173/fmg npm run dev
 Production endpoints must use HTTPS and the `/fmg` path, without a query or
 fragment. Any custom endpoint must support water-context v1 for both villages
 and cities. Both embedded and external settlement previews use the same URL,
-and every positive population uses the measured contract. Previously saved
-bearing-only URLs cannot recover river geometry. Reopen the burg preview from
-the source map to create a new URL.
+and ground settlements with positive populations use the measured contract.
+Settlemaker has no aerial mode. FMG declines requests for flying settlements
+before surveying the ground below them. Custom links still take precedence.
+Previously saved bearing-only URLs cannot recover river geometry. Reopen the
+burg preview from the source map to create a new URL.
 
 FMG leaves rendering detail, geography locking, engine, planner, theme, colours
 and farmland to Settlemaker. Automatic farmland is full through 1,000 residents
@@ -111,14 +113,19 @@ geometry out of the HTTP request without dropping any water data.
   remain in the original burg-local frame. Available positive-width reaches are
   retained when an associated river has an unavailable source tip; omitted tips
   still produce a width warning.
-- Send `waterfront` for a river in the burg's own cell. Only ports and
-  shoreline settlements can fall back to the nearest neighbouring river cell.
-  Other inland settlements retain just the geometry intersecting the local survey.
-  Measured surveys omit the fallback `oceanBearing`. Include
-  `riverId`, plus `shoreKind` and `shoreFeatureId` for an adjacent ocean or lake.
-  These semantic relationships let Settlemaker align water with the settlement
-  while retaining its measured source geometry and recording the approximation.
-  A cartographic marker offset is not a physical river-bank clearance.
+- `waterfront` authorizes Settlemaker to move water beside the settlement.
+  Decide river and shore alignment independently. Without a relationship,
+  export the local survey at its measured position and omit `waterfront`.
+  Measured surveys omit the fallback `oceanBearing`.
+- Use the river in the burg's own cell. A river in a neighbouring cell stays
+  in its surveyed position, even for a coastal port. At a tributary mouth,
+  use the parent if it continues through the cell and its local modelled
+  width covers the burg centre. Keep both surveyed channels.
+- Request shore alignment for ocean and lake ports. For a non-port, require
+  the measured polygon of the adjacent water body to cover the marker.
+  A dry coastal cell alone never triggers alignment or a wider survey.
+  For example, West Sealend keeps its coastline 1,945 m away and its
+  neighbouring river 3,626 m away.
 - For ports, send `harbourWaterKind` from the adjacent haven feature, or `river`
   for an inland river port, with `harbourRiverId` from that associated river.
   This association prevents selecting an unrelated nearby river. A downstream

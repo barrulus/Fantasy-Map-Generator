@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Burg } from "@/model/political/burgs-generator";
+import type { WaterSurvey } from "@/services/previews/water-context-types";
 
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
@@ -34,6 +35,14 @@ async function preview(population: number, endpoint?: string, surveyRadiusM?: nu
 }
 
 describe("measured-water rollout", () => {
+  it("declines flying settlements before inspecting the terrain underneath", async () => {
+    const { createSettlemakerPreview } = await import("@/services/previews/settlemaker-burg");
+    await expect(createSettlemakerPreview({ flying: 1 } as Burg)).rejects.toThrow("unavailable for flying");
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.survey).not.toHaveBeenCalled();
+    expect(mocks.url).not.toHaveBeenCalled();
+  });
+
   it.each([
     [10, 6000],
     [1000, 6000],
@@ -148,52 +157,147 @@ describe("harbour water body", () => {
 });
 
 describe("settlement water relations", () => {
-  it("keeps a non-port's own river and its shore independently", async () => {
+  it.each([
+    ["parent covers the centre", [1, 0, 2], 4, "529"],
+    ["parent misses the centre", [1, 0, 2], 6, "207"],
+    ["both channels end here", [1, 0], 0, "207"],
+    ["parent crosses a different cell", [1, 3, 2], 0, "207"]
+  ] as const)("selects the confluence waterfront when %s", async (_, cells, offset, expected) => {
+    await preview(80);
+    vi.stubGlobal("pack", {
+      cells: { r: [207], harbor: [], haven: [], f: [] },
+      rivers: [
+        { i: 207, parent: 529, cells: [4, 0] },
+        { i: 529, cells }
+      ]
+    });
+    const channel = (id: string, y: number) => ({
+      id,
+      centreline: [
+        { x: -10, y },
+        { x: 10, y }
+      ],
+      widthsM: [2, 18],
+      widthM: 10
+    });
+    const survey = {
+      waterContext: { status: "measured" },
+      rivers: [channel("207", 900), channel("605", 0), channel("529", offset)]
+    };
+    const original = structuredClone(survey);
+    mocks.survey.mockReturnValueOnce(survey);
+    const { createSettlemakerPreview } = await import("@/services/previews/settlemaker-burg");
+    await createSettlemakerPreview({ cell: 0, port: 1, x: 0, y: 0 } as Burg);
+    expect(mocks.url.mock.calls.at(-1)![1]).toMatchObject({
+      waterfront: { riverId: expected },
+      harbourRiverId: expected,
+      waterSurvey: original
+    });
+    expect(pack.cells.r[0]).toBe(207);
+  });
+
+  it.each(["lake", "ocean"])("selects the river and %s independently", async type => {
     vi.stubGlobal("pack", {
       cells: {
         haven: [1],
         harbor: [1],
         f: [0, 2],
-        r: [7, 0],
-        c: [[1]],
-        p: [
-          [0, 0],
-          [1, 0]
-        ]
-      },
-      features: [{}, {}, { type: "ocean" }]
-    });
-    const { burgWaterfront } = await import("@/services/previews/settlemaker-burg");
-    expect(burgWaterfront({ cell: 0, port: 0, x: 0, y: 0 } as Burg)).toEqual({
-      riverId: "7",
-      shoreKind: "ocean",
-      shoreFeatureId: "2"
-    });
-  });
-
-  it("uses a neighbouring river for a port or shoreline but leaves inland rivers in place", async () => {
-    vi.stubGlobal("pack", {
-      cells: {
-        haven: [3],
-        harbor: [0],
-        f: [0, 0, 0, 1],
-        r: [0, 8, 9],
+        r: [0, 0, 9],
         c: [[1, 2]],
         p: [
           [0, 0],
-          [10, 0],
-          [2, 0]
+          [1, 0],
+          [0, 1]
         ]
       },
-      features: [{}, { type: "lake" }]
+      features: [{}, {}, { type }]
     });
     const { burgWaterfront } = await import("@/services/previews/settlemaker-burg");
-    const inland = { cell: 0, port: 0, x: 0, y: 0 } as Burg;
-    expect(burgWaterfront(inland)).toBeUndefined();
-    expect(burgWaterfront({ cell: 1, port: 0, x: 10, y: 0 } as Burg)).toEqual({ riverId: "8" });
-    expect(burgWaterfront({ ...inland, port: 1 })).toEqual({ riverId: "9" });
-    pack.cells.harbor[0] = 1;
-    expect(burgWaterfront(inland)).toEqual({ riverId: "9", shoreKind: "lake", shoreFeatureId: "1" });
+    const burg = { cell: 0, port: 0, x: 0, y: 0 } as Burg;
+    const port = { ...burg, port: 2 };
+    const shore = { shoreKind: type, shoreFeatureId: "2" };
+    expect(burgWaterfront(burg)).toBeUndefined();
+    expect(burgWaterfront(port)).toEqual(shore);
+    pack.cells.r[0] = 7;
+    expect(burgWaterfront(burg)).toEqual({ riverId: "7" });
+    expect(burgWaterfront(port)).toEqual({ riverId: "7", ...shore });
+  });
+
+  it("keeps West Sealend's coast and neighbouring river in the ordinary survey", async () => {
+    await preview(38);
+    vi.stubGlobal("pack", {
+      cells: {
+        haven: [1],
+        harbor: [1],
+        f: [0, 1],
+        r: [0, 0, 2896],
+        c: [[1, 2]],
+        p: [
+          [0, 0],
+          [0, 2],
+          [4, 0]
+        ]
+      },
+      features: [{}, { type: "ocean" }]
+    });
+    const survey = {
+      waterContext: {
+        status: "measured",
+        bodies: [{ kind: "ocean", featureId: "1", distanceM: 1945, polygonIndices: [0] }]
+      },
+      coastlineGeometry: [
+        [
+          { x: -6000, y: 1945 },
+          { x: 6000, y: 1945 },
+          { x: 0, y: 6000 }
+        ]
+      ],
+      rivers: [
+        {
+          id: "2896",
+          centreline: [
+            { x: 3626, y: -6000 },
+            { x: 3626, y: 6000 }
+          ]
+        }
+      ]
+    };
+    const original = structuredClone(survey);
+    mocks.survey.mockReturnValueOnce(survey);
+    const { createSettlemakerPreview } = await import("@/services/previews/settlemaker-burg");
+    await createSettlemakerPreview({ i: 4050, name: "West Sealend", cell: 0, x: 0, y: 0 });
+    expect(mocks.survey).toHaveBeenLastCalledWith(expect.anything(), [], 6000, undefined, undefined);
+    const input = mocks.url.mock.calls.at(-1)![1];
+    expect(input).toMatchObject({ waterSurvey: original, waterfront: undefined, harbourWaterKind: undefined });
+  });
+
+  it("allows alignment only for the measured shore covering a non-port marker", async () => {
+    vi.stubGlobal("pack", {
+      cells: { haven: [1], harbor: [1], f: [0, 1], r: [0] },
+      features: [{}, { type: "ocean" }]
+    });
+    const { burgWaterfront } = await import("@/services/previews/settlemaker-burg");
+    const burg = { cell: 0, x: 1, y: 2, i: 3809 };
+    const survey = {
+      waterContext: {
+        status: "measured",
+        version: 1,
+        coordinateSpace: "burg-local-metres",
+        surveyRadiusM: 6000,
+        geometryErrorM: 0.5,
+        bodies: [{ kind: "ocean", featureId: "1", distanceM: 386, bearingDeg: 0, polygonIndices: [0] }]
+      },
+      coastlineGeometry: [
+        [
+          { x: -2000, y: -386 },
+          { x: 2000, y: -386 },
+          { x: 0, y: 1500 }
+        ]
+      ]
+    } satisfies WaterSurvey;
+    expect(burgWaterfront(burg, survey)).toEqual({ shoreKind: "ocean", shoreFeatureId: "1" });
+    survey.waterContext.bodies[0].featureId = "2";
+    expect(burgWaterfront(burg, survey)).toBeUndefined();
   });
 
   it("passes a coastal port's original river to the survey even beyond ordinary coverage", async () => {
