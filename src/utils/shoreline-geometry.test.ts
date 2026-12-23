@@ -14,6 +14,18 @@ describe("canonical shoreline curves", () => {
     expect(curves.at(-1)?.points.at(-1)).toEqual({ x: 10, y: 20 });
   });
 
+  it("keeps a reversing quadratic shore within survey tolerance at a non-dyadic cusp", () => {
+    const controls = [
+      { x: 0, y: 0 },
+      { x: 1000, y: 0 },
+      { x: -1000, y: 0 }
+    ];
+    const poly = flattenCurve(controls, 0.2);
+    expect(Math.max(...poly.map(p => p.x))).toBeCloseTo(1000 / 3, 7);
+    expect(poly.at(-1)).toEqual(controls.at(-1));
+    expect(() => flattenCurve(controls, 1e-15)).toThrow("precision limit");
+  });
+
   it("bounds adaptive flattening error on a cubic curve in metres", () => {
     const controls = [
       { x: 0, y: 0 },
