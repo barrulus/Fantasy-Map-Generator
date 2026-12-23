@@ -10,6 +10,11 @@ import type { RiverSurvey, WaterSurvey } from "@/services/previews/water-context
 export const MEASURED_WATER_RENDERER =
   (import.meta.env.VITE_SETTLEMAKER_WATER_CONTEXT_URL as string | undefined) || SETTLEMAKER_BASE_URL;
 
+export function isSettlemakerPreview(url: string): boolean {
+  const endpoint = url.split(/[?#]/, 1)[0];
+  return endpoint === SETTLEMAKER_BASE_URL || endpoint === MEASURED_WATER_RENDERER;
+}
+
 export function waterSurveyRadius(population: number, override?: number): number {
   const configured = import.meta.env.VITE_SETTLEMAKER_WATER_SURVEY_RADIUS_M as string | undefined;
   // Reserve coverage for waterfront alignment and development across both river banks.

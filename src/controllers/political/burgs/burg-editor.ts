@@ -14,6 +14,7 @@ import { convertTemperature, getHeight, getTemperatureLikeness } from "@/model/u
 import { removeEmblem } from "@/renderers/draw-emblems";
 import { EmblemRenderer } from "@/renderers/emblems/renderer";
 import { Layers } from "@/renderers/layers";
+import { isSettlemakerPreview } from "@/services/previews/settlemaker-burg";
 import type { Market } from "@/types/economy";
 import { renderDevelopment } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
@@ -37,7 +38,7 @@ let previewTransform: PanZoom = { ...PAN_ZOOM_IDENTITY };
 let previewMaxZoom = MAX_ZOOM;
 let previewCommittedK = 1;
 let previewSettleTimer = 0;
-let previewLayoutLocked = false;
+let previewMode: "settlemaker" | "watabou" | "custom" = "custom";
 
 function open(id: number | string): void {
   if (options.app.mode) return;
@@ -76,7 +77,7 @@ function renderDialog(): void {
         #burgBody select,
         #burgBody input { width: 9em; }
         #burgEditor .burgFeature { padding: 1px; }
-        #burgPreviewObject > iframe { position: absolute; border: none; pointer-events: none; transform-origin: 0 0; }
+        #burgPreviewObject > iframe { position: absolute; left: 0; top: 0; border: none; transform-origin: 0 0; }
         #burgEditor .burgFeature.inactive { color: #ddd }
         #burgEditor .burgFeature.inactive:hover { color: #abaaaa }
       </style>
@@ -654,12 +655,9 @@ function getPreviewViewport(): { width: number; height: number } {
   return { width: container.clientWidth, height: container.clientHeight };
 }
 
-// mid-gesture the frame is scaled with a cheap transform; the layout size is committed
-// only once the gesture settles, as generators re-render asynchronously on resize.
-// canvas-backed generators (watabou) never commit at all: resizing clears their canvas
-// to transparent until the next redraw, so their layout is locked at a supersampled
-// size on load and zoom stays a pure transform of it
+// Custom frames resize after gestures. Watabou keeps its supersampled canvas size.
 function applyPreviewTransform(): void {
+  if (previewMode === "settlemaker") return;
   const container = ensureEl("burgPreviewObject");
   const frame = container.querySelector<HTMLIFrameElement>("iframe");
   if (!frame) return;
@@ -669,11 +667,11 @@ function applyPreviewTransform(): void {
   frame.style.top = "0";
   container.style.cursor = k > 1 ? "grab" : "default";
   clearTimeout(previewSettleTimer);
-  if (!previewLayoutLocked) previewSettleTimer = window.setTimeout(commitPreviewTransform, 200);
+  if (previewMode === "custom") previewSettleTimer = window.setTimeout(commitPreviewTransform, 200);
 }
 
 function commitPreviewTransform(): void {
-  if (previewLayoutLocked) return;
+  if (previewMode !== "custom") return;
   const frame = ensureEl("burgPreviewObject").querySelector<HTMLIFrameElement>("iframe");
   if (!frame) return;
   const { k, x, y } = previewTransform;
@@ -686,9 +684,14 @@ function commitPreviewTransform(): void {
 }
 
 function resetPreviewZoom(): void {
+  if (previewMode === "settlemaker") {
+    const frame = ensureEl("burgPreviewObject").querySelector("iframe");
+    if (frame) frame.contentWindow?.postMessage({ type: "settlemaker:reset-camera" }, new URL(frame.src).origin);
+    return;
+  }
   previewTransform = { ...PAN_ZOOM_IDENTITY };
   clearTimeout(previewSettleTimer);
-  if (previewLayoutLocked) applyPreviewTransform();
+  if (previewMode === "watabou") applyPreviewTransform();
   else commitPreviewTransform();
   ensureEl("burgPreviewObject").style.cursor = "default";
 }
@@ -699,6 +702,7 @@ function previewPointFromEvent(event: MouseEvent): { x: number; y: number } {
 }
 
 function onPreviewWheel(event: WheelEvent): void {
+  if (previewMode === "settlemaker") return;
   event.preventDefault();
   const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002));
   previewTransform = zoomAt(
@@ -712,12 +716,13 @@ function onPreviewWheel(event: WheelEvent): void {
 }
 
 function onPreviewDoubleClick(event: MouseEvent): void {
+  if (previewMode === "settlemaker") return;
   previewTransform = zoomAt(previewTransform, previewPointFromEvent(event), 2, getPreviewViewport(), previewMaxZoom);
   applyPreviewTransform();
 }
 
 function onPreviewPointerDown(event: PointerEvent): void {
-  if (previewTransform.k <= 1) return;
+  if (previewMode === "settlemaker" || previewTransform.k <= 1) return;
   event.preventDefault();
   const container = ensureEl("burgPreviewObject");
   container.setPointerCapture(event.pointerId);
@@ -776,8 +781,15 @@ async function updateBurgPreview(burg: Burg): Promise<void> {
 
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
-  previewLayoutLocked = /^https?:\/\/watabou\.github\.io\//i.test(preview);
-  if (previewLayoutLocked) {
+  clearTimeout(previewSettleTimer);
+  previewMode = isSettlemakerPreview(preview)
+    ? "settlemaker"
+    : /^https?:\/\/watabou\.github\.io\//i.test(preview)
+      ? "watabou"
+      : "custom";
+  frame.style.pointerEvents = previewMode === "settlemaker" ? "auto" : "none";
+  if (previewMode === "settlemaker") frame.referrerPolicy = "no-referrer";
+  if (previewMode === "watabou") {
     const supersample = Math.max(1, Math.min(4, getPreviewTextureBudgetK()));
     previewCommittedK = supersample;
     previewMaxZoom = Math.min(MAX_ZOOM, supersample * 2.5);
@@ -788,7 +800,8 @@ async function updateBurgPreview(burg: Burg): Promise<void> {
   frame.style.width = frame.style.height = `${previewCommittedK * 100}%`;
   frame.src = preview;
   container.replaceChildren(frame);
-  resetPreviewZoom();
+  if (previewMode === "settlemaker") container.style.cursor = "default";
+  else resetPreviewZoom();
 }
 
 async function openBurgLink(): Promise<void> {

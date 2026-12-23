@@ -35,6 +35,16 @@ async function preview(population: number, endpoint?: string, surveyRadiusM?: nu
 }
 
 describe("measured-water rollout", () => {
+  it("recognises the production and configured camera endpoints without matching unrelated URLs", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_SETTLEMAKER_WATER_CONTEXT_URL", "http://127.0.0.1:5279/fmg");
+    const { isSettlemakerPreview } = await import("@/services/previews/settlemaker-burg");
+    expect(isSettlemakerPreview("http://127.0.0.1:5279/fmg#i=abc")).toBe(true);
+    expect(isSettlemakerPreview("https://settlemaker.com/fmg?i=abc")).toBe(true);
+    expect(isSettlemakerPreview("https://settlemaker.com/fmg-other?i=abc")).toBe(false);
+    expect(isSettlemakerPreview("https://example.org/?url=https://settlemaker.com/fmg")).toBe(false);
+  });
+
   it("declines flying settlements before inspecting the terrain underneath", async () => {
     const { createSettlemakerPreview } = await import("@/services/previews/settlemaker-burg");
     await expect(createSettlemakerPreview({ flying: 1 } as Burg)).rejects.toThrow("unavailable for flying");
