@@ -70,6 +70,9 @@ it("does not reparent a loaded preview when opening or closing the dialog", asyn
   expect(frames).toHaveLength(1);
   expect(frames[0].src).toBe(preview);
   expect(frames[0].style.width).toBe("400%");
+  expect(frames[0].style.pointerEvents).toBe("none");
+  document.querySelector("#burgPreviewObject")!.dispatchEvent(new MouseEvent("dblclick"));
+  expect(frames[0].style.transform).toContain("scale(0.5)");
 
   Dialog.close("burgEditor");
 
@@ -98,13 +101,15 @@ it("keeps the same viewport and navigation for unchanged updates, including a re
   const initial = frame()!;
   expect(initial.style.width).toBe("100%");
   expect(initial.style.height).toBe("100%");
+  expect(initial.style.pointerEvents).toBe("auto");
+  expect(initial.referrerPolicy).toBe("no-referrer");
+  const send = vi.spyOn(initial.contentWindow!, "postMessage").mockImplementation(() => {});
   expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
   const reloaded = vi.fn();
   const mutations = new MutationObserver(reloaded);
   mutations.observe(initial, { attributes: true, attributeFilter: ["src"] });
   document.querySelector("#burgPreviewObject")!.dispatchEvent(new MouseEvent("dblclick"));
-  const zoom = initial.style.transform;
-  expect(zoom).toContain("scale(2)");
+  expect(initial.style.transform).toBe("");
   window.dispatchEvent(new Event("resize"));
   expect(getPreview).toHaveBeenCalledTimes(1);
   changePopulation();
@@ -112,7 +117,8 @@ it("keeps the same viewport and navigation for unchanged updates, including a re
   BurgEditor.open(1);
   await Promise.resolve();
   expect(frame()).toBe(initial);
-  expect(initial.style.transform).toBe(zoom);
+  expect(initial.style.transform).toBe("");
+  expect(send).not.toHaveBeenCalled();
   expect(reloaded).not.toHaveBeenCalled();
   expect(mutations.takeRecords()).toHaveLength(0);
   mutations.disconnect();
@@ -124,29 +130,58 @@ it("keeps the same viewport and navigation for unchanged updates, including a re
   expect(getPreview).toHaveBeenCalledTimes(count);
 });
 
-it("settles repeated zoom and resize events without requesting a new settlement", async () => {
+it("leaves gestures to Settlemaker and resets its camera without resizing or reloading", async () => {
   vi.useFakeTimers();
   const getPreview = vi.spyOn(Burgs, "getPreview").mockResolvedValue(result);
   BurgEditor.open(1);
   await Promise.resolve();
   const initial = frame()!;
+  const send = vi.spyOn(initial.contentWindow!, "postMessage").mockImplementation(() => {});
   const viewport = document.querySelector("#burgPreviewObject")!;
   const mutations = new MutationObserver(() => {});
   mutations.observe(initial, { attributes: true, attributeFilter: ["src"] });
   for (let i = 0; i < 20; i++) {
-    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -10 }));
+    const wheel = new WheelEvent("wheel", { deltaY: -10, cancelable: true });
+    viewport.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
     window.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(30);
   }
   expect(initial.style.width).toBe("100%");
   vi.advanceTimersByTime(250);
-  expect(parseFloat(initial.style.width)).toBeGreaterThan(100);
+  expect(initial.style.width).toBe("100%");
+  expect(initial.style.height).toBe("100%");
+  expect(initial.style.transform).toBe("");
   document.querySelector<HTMLElement>("#burgPreviewReset")!.click();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ type: "settlemaker:reset-camera" }, "https://settlemaker.com");
   expect(initial.style.width).toBe("100%");
   expect(frame()).toBe(initial);
   expect(mutations.takeRecords()).toHaveLength(0);
   mutations.disconnect();
   expect(getPreview).toHaveBeenCalledOnce();
+});
+
+it("cancels a pending custom frame resize when switching to the native camera", async () => {
+  vi.useFakeTimers();
+  const custom = "https://example.org/fmg?source=https://settlemaker.com/fmg";
+  const native = "https://settlemaker.com/fmg?i=abc";
+  vi.spyOn(Burgs, "getPreview")
+    .mockResolvedValueOnce({ link: custom, preview: custom })
+    .mockResolvedValue({ link: native, preview: native });
+  BurgEditor.open(1);
+  await Promise.resolve();
+  const viewport = document.querySelector("#burgPreviewObject")!;
+  expect(frame()!.style.pointerEvents).toBe("none");
+  viewport.dispatchEvent(new MouseEvent("dblclick"));
+  vi.advanceTimersByTime(250);
+  expect(frame()!.style.width).toBe("200%");
+  viewport.dispatchEvent(new MouseEvent("dblclick"));
+  changePopulation();
+  await Promise.resolve();
+  vi.advanceTimersByTime(250);
+  expect(frame()!.style.pointerEvents).toBe("auto");
+  expect(frame()!.style.width).toBe("100%");
+  expect(frame()!.style.transform).toBe("");
 });
 
 it("ignores late responses from a previous burg and a superseded edit", async () => {

@@ -36,8 +36,11 @@ use FMG's urban density setting.
 
 The burg editor fits the iframe to the preview viewport. It retains the frame
 and zoom while the URL stays the same, ignores superseded requests and opens
-the full link from the active request. Settlemaker manages progressive detail
-in the embed and exposes its editing controls in a separate tab.
+the full link from the active request. Settlemaker receives wheel, double-click,
+drag and pinch gestures directly. Its camera draws higher detail for the visible
+area while the iframe stays at the viewport size. Reset sends
+`{ type: "settlemaker:reset-camera" }` to the iframe's exact origin.
+The standalone tab retains the editing controls.
 
 Villages initially reserve 6 km. Cities start at 8 km and scale with population
 (16 km for 173,976 residents, 26 km for 500,000). The reserve allows waterfront
@@ -147,8 +150,8 @@ geometry is preserved through fragment transport without automatic simplificatio
 
 Settlemaker owns water-union bank queries, metric layout, bounded planning,
 frame/coverage validation, input precedence and visible iframe diagnostics.
-The FMG sender does not implement those renderer behaviors or an iframe message
-protocol. Verify those behaviors against the supporting release in both
+Camera reset is the only message FMG sends to the iframe. Verify these
+behaviors against the supporting release in both
 embedded and external-open flows when changing the integration.
 
 The original compressed Aujastaths fixture preserves the former river 1712
