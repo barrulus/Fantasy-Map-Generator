@@ -762,18 +762,7 @@ async function updateBurgPreview(): Promise<void> {
   if (!selectedId) return;
   const request = BurgPreview.get(pack.burgs[selectedId]);
   previewRequest = request;
-  let page: Preview | null;
-  try {
-    page = await request;
-  } catch (error) {
-    if (request !== previewRequest) return;
-    previewRequest = undefined;
-    previewPage = null;
-    clearTimeout(previewSettleTimer);
-    ensureEl("burgPreviewSection").style.display = "block";
-    ensureEl("burgPreviewObject").textContent = errorText(error);
-    return;
-  }
+  const page = await request;
   if (request !== previewRequest) return; // the burg is changed or the editor is closed
   previewPage = page;
 
@@ -812,14 +801,13 @@ async function updateBurgPreview(): Promise<void> {
 }
 
 async function openBurgLink(): Promise<void> {
-  const request = previewRequest;
-  const page = await request?.catch(() => null);
-  if (page && request === previewRequest) openURL(page.link);
+  const page = await previewRequest;
+  if (page) openURL(page.link);
 }
 
 async function setCustomPreview(): Promise<void> {
   const id = selectedId;
-  const page = await previewRequest?.catch(() => null);
+  const page = await previewRequest;
   if (selectedId !== id) return;
 
   Dialog.prompt(
