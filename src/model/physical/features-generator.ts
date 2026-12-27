@@ -1,5 +1,6 @@
 import Alea from "alea";
 import { polygonArea } from "d3";
+import { COASTLINE_CURVES } from "@/model/options/options-schema";
 import type { CoastlineSettings } from "@/model/physical/coastline-generator";
 import { Coastline } from "@/model/physical/coastline-generator";
 import { Lakes } from "@/model/physical/lakes";
@@ -385,6 +386,7 @@ class FeatureModule {
       if (typeof value !== expected || (expected === "number" && !Number.isFinite(value)))
         throw new Error(`The coastline setting ${key} must be a ${expected}`);
     }
+    if (settings.curve) requireOneOf(settings.curve, COASTLINE_CURVES, "The coastline curve");
     feature.coastline = { ...base, ...settings };
   }
 
@@ -411,12 +413,10 @@ class FeatureModule {
       if (feature.temp < -3) return "frozen";
       if (feature.height > 60 && feature.cells < 10 && feature.firstCell % 10 === 0) return "lava";
 
-      if (!feature.inlets && !feature.outlet) {
-        if (feature.evaporation > feature.flux * 4) return "dry";
-        if (feature.cells < 3 && feature.firstCell % 10 === 0) return "sinkhole";
-      }
-
-      if (!feature.outlet && feature.evaporation > feature.flux) return "salt";
+      // its supply could keep water on less than a quarter of the bed
+      if (!feature.outlet && feature.evaporation > feature.flux * 4) return "dry";
+      if (!feature.inlets && !feature.outlet && feature.cells < 3 && feature.firstCell % 10 === 0) return "sinkhole";
+      if (!feature.outlet && feature.evaporation > feature.flux) return "salt"; // salts stay where water leaves only by evaporation
 
       return "freshwater";
     };

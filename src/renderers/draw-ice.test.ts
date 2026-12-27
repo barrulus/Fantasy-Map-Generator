@@ -34,7 +34,8 @@ const renderedIds = (): string[] =>
 beforeEach(() => {
   document.body.innerHTML = `<svg><g id="ice" data-layer="ice"></g></svg>`;
   // viewport globals read by ViewportLayers.getViewport: a 100x100 view at origin, no zoom
-  Object.assign(viewport, { scale: 1, x: 0, y: 0, width: 100, height: 100 });
+  viewport.resize(100, 100);
+  viewport.moveTo(1, 0, 0);
   (globalThis as Record<string, unknown>).pack = { ice: [] };
 });
 

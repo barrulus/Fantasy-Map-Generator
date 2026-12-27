@@ -1,5 +1,5 @@
 // Set relations to a state by clicking or dragging over other states on the map
-import { type D3DragEvent, drag, pointer, select } from "d3";
+import { type D3DragEvent, drag, select } from "d3";
 import { getInverseRelation, RELATIONS } from "@/data/diplomacy";
 import { Pack } from "@/model/graph/pack-generator";
 import { Events } from "@/model/story/events";
@@ -8,8 +8,10 @@ import { removeRelationsMark, showRelations } from "@/renderers/overlays/diploma
 import type { Point } from "@/types/global";
 import { Dialog } from "@/ui/dialog/dialog";
 import { refreshEditors } from "@/ui/dialog/dialog-helpers";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { createBrushStroke } from "@/utils/brush-utils";
 import { t } from "@/utils/i18n";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -45,7 +47,7 @@ function open(state = 0, editorOptions?: EditorOptions): void {
 
   const states = pack.states.filter(s => s.i && !s.removed);
   if (states.length < 2) {
-    tip(t("There should be at least 2 states to edit the diplomacy"), false, "error");
+    toast(t("There should be at least 2 states to edit the diplomacy"), "error");
     return;
   }
   if (editorOptions) editorConfig = editorOptions;
@@ -61,11 +63,7 @@ function open(state = 0, editorOptions?: EditorOptions): void {
     .on("click", null)
     .call(
       drag<SVGGElement, unknown>()
-        .container(() => ensureEl<SVGGElement>("viewbox"))
-        .filter((event: MouseEvent & TouchEvent) => {
-          const at = pointer(event.touches?.[0] ?? event, ensureEl("viewbox")) as Point;
-          return !event.button && getStateAt(at) > 0;
-        })
+        .filter((event: MouseEvent) => !event.button && getStateAt(getMapPoint(event)) > 0)
         .on("start", startStroke)
     );
 
@@ -75,7 +73,10 @@ function open(state = 0, editorOptions?: EditorOptions): void {
     position: { my: "right top-27", at: "left-10 top", of: "#diplomacyOverview" },
     onClose: onDialogClose
   });
-  tip(t("Click or drag over states to set their relation. Shift + click to select another state"), true);
+  StatusLine.pin(
+    "diplomacy",
+    t("Click or drag over states to set their relation. Shift + click to select another state")
+  );
 }
 
 function close(): void {
@@ -140,7 +141,7 @@ function getStateAt([x, y]: Point): number {
 
 // a drag starting on a state paints; one starting elsewhere pans the map
 function startStroke(event: D3DragEvent<SVGGElement, unknown, unknown>): void {
-  const origin: Point = [event.x, event.y];
+  const origin = getMapPoint(event);
   if ((event.sourceEvent as MouseEvent).shiftKey) {
     selectState(getStateAt(origin));
     return;
@@ -155,7 +156,7 @@ function startStroke(event: D3DragEvent<SVGGElement, unknown, unknown>): void {
   path.moveTo(...origin);
 
   event
-    .on("drag", ({ x, y }: D3DragEvent<SVGGElement, unknown, unknown>) => path.moveTo(x, y))
+    .on("drag", (event: D3DragEvent<SVGGElement, unknown, unknown>) => path.moveTo(...getMapPoint(event)))
     .on("end", () => {
       activeStroke = null;
       if (!stroke.pairs.length) return;
@@ -251,7 +252,7 @@ function onDialogClose(): void {
   applyDefaultViewboxEvents();
   removeRelationsMark();
   Layers.draw("states");
-  clearMainTip();
+  StatusLine.unpin("diplomacy");
   Dialog.destroy(dialogId);
   if (changed) refreshEditors();
 

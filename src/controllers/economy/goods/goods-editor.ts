@@ -31,11 +31,12 @@ import {
   type TableView
 } from "@/ui/dialog/table";
 import { BADGE_COLORS, bindEconomyWiki, economyWikiButton } from "@/ui/economy-view";
+import { Camera } from "@/ui/map/camera";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { zoomTo } from "@/ui/map/zoom";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 import { escapeHtml } from "@/utils/string-utils";
 
@@ -177,7 +178,8 @@ function open(goodId?: number): void {
   Dialog.open("goodsEditor", {
     title: t("Goods Editor"),
     onClose: closeGoodsEditor,
-    position
+    position,
+    onRefresh: goodsTable.refresh
   });
 }
 
@@ -458,7 +460,7 @@ function openProducersDialog(goodId: number) {
     buttons: [{ label: t("Close") }]
   });
   for (const row of text.querySelectorAll<HTMLElement>(".states")) {
-    row.addEventListener("click", () => zoomTo(Number(row.dataset.x), Number(row.dataset.y), 8, 2000));
+    row.addEventListener("click", () => Camera.zoomTo(Number(row.dataset.x), Number(row.dataset.y), 8, 2000));
   }
 }
 
@@ -519,7 +521,7 @@ function openStockDialog(goodId: number) {
     buttons: [{ label: t("Close") }]
   });
   for (const row of text.querySelectorAll<HTMLElement>(".states")) {
-    row.addEventListener("click", () => zoomTo(Number(row.dataset.x), Number(row.dataset.y), 8, 2000));
+    row.addEventListener("click", () => Camera.zoomTo(Number(row.dataset.x), Number(row.dataset.y), 8, 2000));
   }
 }
 
@@ -582,7 +584,7 @@ function enterResourceAssignMode(this: HTMLElement) {
 
   Dialog.update(dialogId, { position });
 
-  tip(t("Select a good, then click cells to paint deposits"), true);
+  StatusLine.pin("depositPaint", t("Select a good, then click cells to paint deposits"));
   select<SVGElement, unknown>("#viewbox").on("click", changeResourceOnCellClick);
 }
 
@@ -595,7 +597,7 @@ function selectResourceOnLineClick(this: HTMLElement) {
 
 function changeResourceOnCellClick(this: SVGElement, event: MouseEvent) {
   const body = ensureEl("goodsBody");
-  const point = getPointer(event, this);
+  const point = getMapPoint(event);
   const cellId = Pack.findCell(...point);
   if (cellId === undefined) return;
 
@@ -633,7 +635,7 @@ function exitResourceAssignMode(close?: string) {
   if (!close) goodsTable.refresh();
 
   applyDefaultViewboxEvents();
-  clearMainTip();
+  StatusLine.unpin("depositPaint");
   const selected = body.querySelector("div.selected");
   if (selected) selected.classList.remove("selected");
 }

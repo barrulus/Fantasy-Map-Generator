@@ -1,12 +1,16 @@
 import { mapHistory } from "@/model/map-history";
+import { Climate } from "@/model/physical/climate/climate";
+import { Koppen } from "@/model/physical/climate/koppen";
 import { NameBases } from "@/model/society/names/name-bases";
 import { getFileName } from "@/services/io/file-name";
 import { savedMessage } from "@/services/platform";
 import { VERSION } from "@/services/versioning";
 import { Dialog } from "@/ui/dialog/dialog";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
+import { SEA_LEVEL } from "@/utils/height-utils";
 import { t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
+import { rn } from "@/utils/number-utils";
 
 type ExportJsonType = "Full" | "Minimal" | "PackCells" | "GridCells";
 
@@ -19,7 +23,7 @@ const typeMap = {
 
 function exportToJson(type: ExportJsonType): void {
   if (options.app.mode) {
-    tip(t("Data cannot be exported when edit mode is active, please exit the mode and retry"), false, "error");
+    toast(t("Data cannot be exported when edit mode is active, please exit the mode and retry"), "error");
     return;
   }
   Dialog.closeAll(undefined, { keepMessages: true });
@@ -32,7 +36,7 @@ function exportToJson(type: ExportJsonType): void {
   link.download = `${getFileName(type)}.json`;
   link.href = URL;
   link.click();
-  tip(savedMessage(link.download), true, "success", 7000);
+  toast(savedMessage(link.download), "success");
   window.URL.revokeObjectURL(URL);
   log.timeEnd("exportToJson");
 }
@@ -58,7 +62,7 @@ function getMinimalDataJson(): string {
   const settings = getSettings();
   const packData = {
     features: pack.features,
-    biomes: pack.biomes,
+    biomes: options.map.biomes,
     cultures: pack.cultures,
     burgs: pack.burgs,
     states: pack.states,
@@ -174,6 +178,7 @@ function getPackCellsData() {
       r: data.r[cellId],
       conf: data.conf[cellId],
       biome: data.biome[cellId],
+      koppen: data.h[cellId] < SEA_LEVEL ? null : Koppen.getClass(cellId), // land only; derived, never stored
       s: data.s[cellId],
       pop: data.pop[cellId],
       culture: data.culture[cellId],
@@ -194,7 +199,7 @@ function getPackCellsData() {
       c: pack.vertices.c[vertexId]
     })),
     features: pack.features,
-    biomes: pack.biomes,
+    biomes: options.map.biomes,
     cultures: pack.cultures,
     burgs: pack.burgs,
     states: pack.states,
@@ -224,19 +229,26 @@ function getGridCellsData() {
     temp: Array.from(grid.cells.temp),
     prec: Array.from(grid.cells.prec)
   };
+  const getMonths = Climate.getMonthsReader();
 
   const gridData = {
-    cells: (Array.from(grid.cells.i) as number[]).map((cellId: number) => ({
-      i: cellId,
-      v: dataArrays.v[cellId],
-      c: dataArrays.c[cellId],
-      b: dataArrays.b[cellId],
-      f: dataArrays.f[cellId],
-      t: dataArrays.t[cellId],
-      h: dataArrays.h[cellId],
-      temp: dataArrays.temp[cellId],
-      prec: dataArrays.prec[cellId]
-    })),
+    cells: (Array.from(grid.cells.i) as number[]).map((cellId: number) => {
+      const { temperature, precipitation } = getMonths(cellId);
+      return {
+        i: cellId,
+        v: dataArrays.v[cellId],
+        c: dataArrays.c[cellId],
+        b: dataArrays.b[cellId],
+        f: dataArrays.f[cellId],
+        t: dataArrays.t[cellId],
+        h: dataArrays.h[cellId],
+        temp: dataArrays.temp[cellId],
+        prec: dataArrays.prec[cellId],
+        // the twelve months the Köppen class is told from, °C and mm: derived, never stored
+        monthTemp: temperature.map(value => rn(value, 1)),
+        monthPrec: precipitation.map(value => rn(value, 1))
+      };
+    }),
     vertices: Array.from(grid.vertices.p).map((_: unknown, vertexId: number) => ({
       i: vertexId,
       p: grid.vertices.p[vertexId],

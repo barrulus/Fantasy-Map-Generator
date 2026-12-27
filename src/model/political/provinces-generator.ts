@@ -308,9 +308,13 @@ class ProvinceModule {
       const stateNoProvince = noProvinceByState.get(s.i);
       if (!stateNoProvince?.size) return;
 
-      const lands: { name?: string; after: PlaceRef }[] = [
-        { name: s.name, after: { type: "state", id: s.i } },
-        ...s.provinces.map(p => ({ name: provinces[p]?.name, after: { type: "province", id: p } as PlaceRef }))
+      const lands: { name?: string; after: PlaceRef; culture?: number }[] = [
+        { name: s.name, after: { type: "state", id: s.i }, culture: s.culture },
+        ...s.provinces.map(p => ({
+          name: provinces[p]?.name,
+          after: { type: "province", id: p } as PlaceRef,
+          culture: provinces[p] && cells.culture[provinces[p].center]
+        }))
       ];
       const colonyNamePool = lands.filter(({ name }) => name && !/new/i.test(name));
       const getColonyName = () => {
@@ -318,7 +322,7 @@ class ProvinceModule {
 
         const index = rand(colonyNamePool.length - 1);
         const [land] = colonyNamePool.splice(index, 1);
-        const named = land ? Toponyms.colonyOf(land.name!, s.culture, land.after) : undefined;
+        const named = land ? Toponyms.colonyOf(land.name!, s.culture, land.after, land.culture) : undefined;
         return taken.has(named?.name) ? undefined : named;
       };
 

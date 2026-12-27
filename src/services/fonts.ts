@@ -1,9 +1,9 @@
 import type { StylesData } from "@/types/styles";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
 
-export type FontDefinition = {
+type FontDefinition = {
   family: string;
   src?: string;
   unicodeRange?: string;
@@ -56,6 +56,12 @@ export const fonts: FontDefinition[] = [
       "U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2212, U+2215"
   },
   {
+    family: "Bangers",
+    src: "url(https://fonts.gstatic.com/s/bangers/v25/FeVQS0BTqb0h60ACH55Q2J5hm24.woff2)",
+    unicodeRange:
+      "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+  },
+  {
     family: "Bitter",
     src: "url(https://fonts.gstatic.com/s/bitter/v12/zfs6I-5mjWQ3nxqccMoL2A.woff2)",
     unicodeRange:
@@ -68,10 +74,22 @@ export const fonts: FontDefinition[] = [
       "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
   },
   {
+    family: "Cagliostro",
+    src: "url(https://fonts.gstatic.com/s/cagliostro/v22/ZgNWjP5HM73BV5amnX-TvGLOMqKNsE8.woff2)",
+    unicodeRange:
+      "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+  },
+  {
     family: "Cinzel",
     src: "url(https://fonts.gstatic.com/s/cinzel/v7/zOdksD_UUTk1LJF9z4tURA.woff2)",
     unicodeRange:
       "U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2212, U+2215"
+  },
+  {
+    family: "Comfortaa",
+    src: "url(https://fonts.gstatic.com/s/comfortaa/v47/1Pt_g8LJRfWJmhDAuUsSQamb1W0lwk4S4WjMDrMfIB1Zyc61YA.woff2)",
+    unicodeRange:
+      "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
   },
   {
     family: "Dancing Script",
@@ -377,10 +395,10 @@ function collectStyleFonts(node: unknown, families: Set<string>): void {
 export async function addGoogleFont(family: string): Promise<string | undefined> {
   const fontRanges = await fetchGoogleFont(family);
   if (!fontRanges) {
-    tip(t("Cannot fetch Google font for this value"), true, "error", 4000);
+    toast(t("Cannot fetch Google font for this value"), "error");
     return undefined;
   }
-  tip(t("Google font {{family}} is loading...", { family }), true, "warn", 4000);
+  toast(t("Google font {{family}} is loading...", { family }), "warn");
 
   const faces = fontRanges.map(
     ({ src, unicodeRange }) => new FontFace(family, src!, { unicodeRange, display: "block" })
@@ -388,12 +406,12 @@ export async function addGoogleFont(family: string): Promise<string | undefined>
   try {
     for (const fontFace of await Promise.all(faces.map(face => face.load()))) document.fonts.add(fontFace);
   } catch (error) {
-    tip(t("Failed to load Google font {{family}}", { family }), true, "error", 4000);
+    toast(t("Failed to load Google font {{family}}", { family }), "error");
     log.error(error);
     return undefined;
   }
   fonts.push(...fontRanges);
-  tip(t("Font {{family}} is added to the list", { family }), true, "success", 4000);
+  toast(t("Font {{family}} is added to the list", { family }), "success");
   return family;
 }
 
@@ -401,7 +419,7 @@ export async function addGoogleFont(family: string): Promise<string | undefined>
 export function addLocalFont(family: string): string {
   fonts.push({ family });
   document.fonts.add(new FontFace(family, `local(${family})`, { display: "block" }));
-  tip(t("Font {{family}} is added to the list", { family }), true, "success", 4000);
+  toast(t("Font {{family}} is added to the list", { family }), "success");
   return family;
 }
 
@@ -410,6 +428,6 @@ export function addWebFont(family: string, url: string): string {
   const src = `url('${url}')`;
   fonts.push({ family, src });
   document.fonts.add(new FontFace(family, src, { display: "block" }));
-  tip(t("Font {{family}} is added to the list", { family }), true, "success", 4000);
+  toast(t("Font {{family}} is added to the list", { family }), "success");
   return family;
 }

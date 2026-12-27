@@ -4,7 +4,7 @@ import { Pack } from "@/model/graph/pack-generator";
 import { NameBases } from "@/model/society/names/name-bases";
 import type { LayerId } from "@/renderers/layers";
 import { Layers } from "@/renderers/layers";
-import { zoomTo } from "@/ui/map/zoom";
+import { Camera } from "@/ui/map/camera";
 import { getPointer } from "@/utils/node-utils";
 // What a right-click on the map is about, and what can be done with it.
 //
@@ -105,7 +105,8 @@ interface Extents {
 }
 
 function measureExtents(): Extents {
-  const { cells, states, provinces, cultures, religions, biomes, markets } = pack;
+  const { cells, states, provinces, cultures, religions, markets } = pack;
+  const { biomes } = options.map;
   const extents: Extents = {
     land: 0,
     state: new Uint32Array(states.length),
@@ -457,7 +458,7 @@ function areaSubjects(cellId: number, extents: Extents): WheelSubject[] {
       icon: "icon-flag",
       rank: rank("area", "states", specificity(extents.state[stateId], extents.land)),
       actions: [
-        { label: "Edit states", icon: "icon-edit", verb: "open", run: () => void Controllers.StatesEditor.open() },
+        { label: "Edit states", icon: "icon-edit", verb: "open", run: () => void Controllers.StatesOverview.open() },
         {
           label: "Diplomacy",
           icon: "icon-user-friends",
@@ -565,7 +566,7 @@ function areaSubjects(cellId: number, extents: Extents): WheelSubject[] {
   if (biomeId) {
     add({
       kind: "Biome",
-      name: pack.biomes[biomeId]?.name || `Biome ${biomeId}`,
+      name: options.map.biomes[biomeId]?.name || `Biome ${biomeId}`,
       detail: `${extents.biome[biomeId]} cells`,
       icon: "icon-tree",
       rank: rank("area", "biomes", specificity(extents.biome[biomeId], extents.land)),
@@ -587,7 +588,7 @@ function areaSubjects(cellId: number, extents: Extents): WheelSubject[] {
 // only place actions that are about the *location* rather than about a thing belong.
 
 function cellSubject(cellId: number, [x, y]: [number, number]): WheelSubject {
-  const biome = pack.biomes[pack.cells.biome[cellId]]?.name || "unknown";
+  const biome = options.map.biomes[pack.cells.biome[cellId]]?.name || "unknown";
 
   return {
     kind: "Cell",
@@ -597,7 +598,7 @@ function cellSubject(cellId: number, [x, y]: [number, number]): WheelSubject {
     rank: rank("fallback", null, 0),
     actions: [
       { label: "Cell details", icon: "icon-info-circled", verb: "open", run: () => void Controllers.CellInfo.open() },
-      { label: "Zoom here", icon: "icon-search", verb: "inspect", run: () => zoomTo(x, y, 8, 800) },
+      { label: "Zoom here", icon: "icon-search", verb: "inspect", run: () => Camera.zoomTo(x, y, 8, 800) },
       { label: "Add burg", icon: "icon-star", verb: "create", run: () => void Controllers.BurgCreator.toggle() },
       { label: "Add marker", icon: "icon-map-pin", verb: "create", run: () => void Controllers.MarkerCreator.toggle() },
       { label: "Add label", icon: "icon-font", verb: "create", run: () => void Controllers.LabelCreator.toggle() },

@@ -2,8 +2,9 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { Options } from "@/model/options/options-model";
-import { Coastline } from "@/model/physical/coastline-generator";
-import type { Feature } from "@/model/physical/features-generator";
+import { COASTLINE_CURVES } from "@/model/options/options-schema";
+import { Coastline } from "./coastline-generator";
+import type { Feature } from "./features-generator";
 
 const island = {
   i: 1,
@@ -78,6 +79,19 @@ describe("getFeaturePath", () => {
 
     Coastline.update({ variant: 0 });
     expect(Coastline.getFeaturePath(island)).toBe(path); // a variant is a choice, not a one-way roll
+  });
+
+  it("joins the points with the chosen curve, linear with straight lines only", () => {
+    const paths = COASTLINE_CURVES.map(curve => {
+      Coastline.update({ curve });
+      return Coastline.getFeaturePath(island);
+    });
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const path of paths) expect(path).toMatch(/^M[^MZ]+Z$/); // one closed ring
+
+    Coastline.update({ curve: "default" });
+    const own = { ...island, coastline: { ...Coastline.settings, curve: "linear" } } as Feature;
+    expect(Coastline.getFeaturePath(own)).toMatch(/^M[\d.,L-]+Z$/); // the feature's own curve wins
   });
 
   it("keeps a vertex edit local: the rest of the coastline is untouched", () => {

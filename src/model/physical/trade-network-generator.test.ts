@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TradeNetworkResult, TradeNode } from "@/model/physical/trade-network-generator";
 import { assignTradeRoles, buildLegGraph, routeTradeNetwork } from "@/model/physical/trade-network-generator";
-import type { Burg } from "@/model/political/burgs-generator";
+import type { Burg } from "@/types/burg";
 
 // importance = population (simple, deterministic for tests)
 const imp = (b: any) => b.population ?? 0;

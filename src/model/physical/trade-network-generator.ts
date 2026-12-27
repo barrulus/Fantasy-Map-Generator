@@ -1,4 +1,4 @@
-import type { Burg } from "@/model/political/burgs-generator";
+import type { Burg } from "@/types/burg";
 export interface TradeNode {
   index: number;
   x: number;

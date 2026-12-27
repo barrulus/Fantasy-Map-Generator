@@ -1,6 +1,6 @@
 import { Markets } from "@/model/economy/markets-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { getKmInDistanceUnit } from "@/model/units";
+import type { Burg } from "@/types/burg";
 import { isWater } from "@/utils/height-utils";
 import { rn } from "@/utils/number-utils";
 /** Compass bearing in degrees, 0 = N, clockwise, on SVG coordinates where y grows downward. */
@@ -606,7 +606,8 @@ function indexById<T extends { i: number }>(source: readonly T[] | undefined): M
 
 /** The only function here that reads globals. Everything above it is pure. */
 export function buildBurgContext(burg: Burg): BurgContext {
-  const { cells, features, routes, biomes, cultures } = pack;
+  const { cells, features, routes, cultures } = pack;
+  const { biomes } = options.map;
   const cell = burg.cell;
   const {
     scale: populationRate,

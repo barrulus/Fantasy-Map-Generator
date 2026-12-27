@@ -140,6 +140,44 @@ it("shortens tool results from earlier questions before the next request", async
   expect(chat.messages[2].content[0]).toMatchObject({ content: "[Earlier tool result shortened]" });
 });
 
+it("never sends Claude's thinking back after a change to what came before it", async () => {
+  type Sent = { type: string; signature?: string };
+  const prefix = (messages: { content: Sent[] }[]) =>
+    JSON.stringify(messages.map(({ content }) => content.filter(block => block.type !== "thinking")));
+  let kept = 0;
+  let step = 0;
+  // Signs each thought over the messages before it and checks the ones sent back, as the API does
+  completeMock.mockImplementation(async ({ messages }: { messages: { content: Sent[] }[] }) => {
+    messages.forEach((message, index) => {
+      for (const block of message.content) {
+        if (block.type !== "thinking") continue;
+        kept++;
+        expect(block.signature).toBe(prefix(messages.slice(0, index)));
+      }
+    });
+    step++;
+    const reply =
+      step % 5 ? { type: "tool_use", id: `${step}`, name: "big", input: {} } : { type: "text", text: "Done" };
+    return {
+      content: [{ type: "thinking", thinking: "", signature: prefix(messages) }, reply],
+      usage: { input: 1, output: 1, cached: 0 }
+    };
+  });
+  const big = {
+    status: "Reading",
+    definition: { name: "big", description: "", input_schema: {} },
+    handle: async () => ({ content: "x".repeat(12_000) })
+  };
+  const chat = newChat();
+  for (const question of ["First", "Second"])
+    await askProvider(chat, question, () => {}, new AbortController().signal, {
+      tools: [big],
+      context: async () => "map"
+    });
+  expect(step).toBe(10);
+  expect(kept).toBeGreaterThan(0); // thinking stays while nothing before it changes
+});
+
 const LOOK = { type: "tool_use", id: "look1", name: "look", input: {} };
 const imageTool = {
   status: "Looking",
@@ -453,4 +491,69 @@ it("lets the model correct null arguments and keeps the answer history", async (
   expect(chat.messages[4].content[0]).toMatchObject({ content: "Found it", is_error: false });
   expect(items.at(-1)).toEqual({ kind: "answer", text: "Done." });
   expect(chat.messages).toHaveLength(6);
+});
+
+it("shows a reasoning model's thoughts before its answer and does not send them back", async () => {
+  completeMock.mockResolvedValueOnce(
+    fromChatResponse({ choices: [{ message: { content: "<think>Two burgs share the name.</think>Vel." } }] })
+  );
+  const chat = newChat();
+  const items: TranscriptItem[] = [];
+  await askProvider(chat, "Which is the capital?", item => items.push(item), new AbortController().signal, {
+    tools: [],
+    context: async () => "map"
+  });
+  expect(items.slice(1)).toEqual([
+    { kind: "reasoning", text: "Two burgs share the name." },
+    { kind: "answer", text: "Vel." }
+  ]);
+  expect(chat.messages.at(-1)?.content).toEqual([{ type: "text", text: "Vel." }]);
+});
+
+it("joins the thoughts of every step into one block above the answer", async () => {
+  completeMock
+    .mockResolvedValueOnce({
+      content: [{ type: "tool_use", id: "c1", name: "look", input: {} }],
+      reasoning: "Look first.",
+      usage: { input: 1, output: 1, cached: 0 }
+    })
+    .mockResolvedValueOnce({
+      content: [{ type: "text", text: "Done." }],
+      reasoning: "Now answer.",
+      usage: { input: 1, output: 1, cached: 0 }
+    });
+  const chat = newChat();
+  const items: TranscriptItem[] = [];
+  await askProvider(chat, "Look", item => items.push(item), new AbortController().signal, {
+    tools: [{ ...imageTool, handle: vi.fn(async () => ({ content: "Found it" })) }],
+    context: async () => "map"
+  });
+  expect(items.filter(item => item.kind === "reasoning")).toEqual([
+    { kind: "reasoning", text: "Look first.\n\nNow answer." }
+  ]);
+  expect(items.at(-2)?.kind).toBe("reasoning");
+  expect(items.at(-1)).toEqual({ kind: "answer", text: "Done." });
+});
+
+it("keeps the thoughts of a step stopped before its answer", async () => {
+  const controller = new AbortController();
+  completeMock.mockImplementationOnce(async request => {
+    request.onReasoning?.("Weighing");
+    request.onReasoning?.("Weighing the map");
+    controller.abort();
+    throw controller.signal.reason;
+  });
+  const chat = newChat();
+  const items: TranscriptItem[] = [];
+  const onReasoning = vi.fn();
+  await expect(
+    askProvider(chat, "Question", item => items.push(item), controller.signal, {
+      tools: [],
+      context: async () => "map",
+      onReasoning
+    })
+  ).rejects.toThrow();
+  expect(onReasoning).toHaveBeenLastCalledWith("Weighing the map");
+  expect(items.slice(1)).toEqual([{ kind: "reasoning", text: "Weighing the map" }]);
+  expect(chat.messages).toEqual([]);
 });

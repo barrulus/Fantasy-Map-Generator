@@ -1,7 +1,7 @@
 {
   "name": "fantasy-map-generator",
   "productName": "Fantasy Map Generator",
-  "version": "1.161.0",
+  "version": "1.164.0",
   "description": "Azgaar's _Fantasy Map Generator_ is a free web application that helps fantasy writers, game masters, and cartographers create and edit fantasy maps.",
   "homepage": "https://github.com/Azgaar/Fantasy-Map-Generator#readme",
   "bugs": {
@@ -58,14 +58,13 @@
     "rolldown": "~1.2.16",
     "simple-git-hooks": "^2.14.0",
     "typescript": "^5.9.3",
-    "vite": "^8.3.5",
+    "vite": "^8.4.4",
     "vitest": "^5.0.5"
   },
   "dependencies": {
     "alea": "^1.0.1",
     "d3": "^7.9.0",
     "delaunator": "^5.1.0",
-    "driver.js": "^1.10.2",
     "dropbox": "^10.47.0",
     "gifenc": "^1.0.3",
     "jszip": "^3.10.2",

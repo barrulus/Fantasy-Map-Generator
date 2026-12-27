@@ -6,10 +6,11 @@ import { Ice } from "@/model/physical/ice-generator";
 import { redrawIce } from "@/renderers/draw-ice";
 import { Layers } from "@/renderers/layers";
 import { Dialog } from "@/ui/dialog/dialog";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 import { parseTransform } from "@/utils/string-utils";
 
 let selectedIce: Selection<SVGElement, unknown, HTMLElement, unknown>;
@@ -83,15 +84,15 @@ function toggleAdd(): void {
   iceNewBtn.classList.toggle("pressed");
   if (iceNewBtn.classList.contains("pressed")) {
     select<SVGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", addIcebergOnClick);
-    tip(sentences(t("Click on map to create an iceberg"), t("Hold Shift to add multiple")), true);
+    StatusLine.pin("icebergAdd", sentences(t("Click on map to create an iceberg"), t("Hold Shift to add multiple")));
   } else {
-    clearMainTip();
+    StatusLine.unpin("icebergAdd");
     applyDefaultViewboxEvents();
   }
 }
 
 function addIcebergOnClick(event: PointerEvent): void {
-  const [x, y] = getPointer(event, select<SVGElement, unknown>("#viewbox").node());
+  const [x, y] = getMapPoint(event);
   const i = Grid.findCell(x, y);
   const size = +ensureEl<HTMLInputElement>("iceSize").value || 1;
 
@@ -145,7 +146,7 @@ function clearDragBehavior(): void {
 function closeEditor(): void {
   const wasAdding = ensureEl("iceNew").classList.contains("pressed");
   clearDragBehavior();
-  clearMainTip();
+  StatusLine.unpin("icebergAdd");
   ensureEl("iceNew").classList.remove("pressed");
   if (wasAdding) applyDefaultViewboxEvents();
   Dialog.destroy("iceEditor");

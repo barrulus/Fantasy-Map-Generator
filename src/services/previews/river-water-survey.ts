@@ -1,8 +1,8 @@
 import type { River } from "@/model/physical/river-generator";
 import { Rivers } from "@/model/physical/river-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { smoothRiverCourse } from "@/services/previews/river-curve";
 import type { RiverSurvey, WaterPoint } from "@/services/previews/water-context-types";
+import type { Burg } from "@/types/burg";
 
 interface WidthPoint extends WaterPoint {
   width: number;

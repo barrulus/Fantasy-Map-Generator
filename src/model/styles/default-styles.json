@@ -463,6 +463,11 @@
       }
     }
   },
+  "controls": {
+    "options": {
+      "zoomSize": "geometric"
+    }
+  },
   "coordinates": {
     "attrs": {
       "stroke": "#d4d4d4",
@@ -485,6 +490,22 @@
       "stroke-linecap": null,
       "stroke-linejoin": null,
       "filter": null
+    }
+  },
+  "currents": {
+    "attrs": {
+      "opacity": null
+    },
+    "options": {
+      "display": "animation",
+      "warm": "#ff7f5c",
+      "cold": "#eaf5ff",
+      "neutral": "#b0bfd0",
+      "shading": false,
+      "density": 1,
+      "length": 1,
+      "speed": 1,
+      "width": 1
     }
   },
   "emblems": {
@@ -517,6 +538,139 @@
       "fill": "#30426f",
       "mask": "url(#fog)",
       "filter": null
+    }
+  },
+  "frame": {
+    "attrs": {
+      "opacity": 1,
+      "filter": null
+    },
+    "options": {
+      "scale": 1,
+      "margin": 0,
+      "spacing": 0,
+      "corners": "square",
+      "cornerSize": 40,
+      "paper": "#f7f1e1",
+      "paperOpacity": 1,
+      "mat": "#f7f1e1",
+      "matOpacity": 1
+    },
+    "groups": {
+      "outer": {
+        "attrs": {
+          "stroke": "#2e3350",
+          "stroke-dasharray": null
+        },
+        "options": {
+          "show": false,
+          "type": "single",
+          "width": 2
+        }
+      },
+      "trim": {
+        "attrs": {
+          "fill": "#ffffff",
+          "stroke": "#1a1a1a",
+          "stroke-width": 0.8
+        },
+        "options": {
+          "show": false,
+          "motif": "beads",
+          "width": 6,
+          "length": 1,
+          "gap": 0,
+          "shading": 0,
+          "accent": "#a83a26",
+          "ground": "#ffffff",
+          "groundOpacity": 0,
+          "sides": "both"
+        }
+      },
+      "band": {
+        "attrs": {
+          "fill": "#1a1a1a",
+          "stroke": "#1a1a1a",
+          "stroke-width": 1
+        },
+        "options": {
+          "show": false,
+          "motif": "bars",
+          "width": 6,
+          "length": 2.5,
+          "gap": 0,
+          "shading": 0,
+          "accent": "#a83a26",
+          "ground": "#ffffff",
+          "groundOpacity": 1
+        }
+      },
+      "inner": {
+        "attrs": {
+          "stroke": "#f7f1e1",
+          "stroke-dasharray": null
+        },
+        "options": {
+          "show": false,
+          "type": "single",
+          "width": 1
+        }
+      },
+      "scale": {
+        "attrs": {
+          "fill": "#2e3350",
+          "stroke": "#2e3350",
+          "stroke-width": 0.8
+        },
+        "options": {
+          "show": false,
+          "motif": "bars",
+          "width": 5,
+          "length": 4,
+          "gap": 0,
+          "shading": 0,
+          "accent": "#a83a26",
+          "ground": "#f7f1e1",
+          "groundOpacity": 1
+        }
+      },
+      "corners": {
+        "attrs": {
+          "fill": "#ffffff",
+          "stroke": "#1a1a1a",
+          "stroke-width": 1
+        },
+        "options": {
+          "show": false,
+          "ornament": "weave",
+          "size": 2,
+          "plate": "square",
+          "ground": "#ffffff",
+          "groundOpacity": 1
+        }
+      },
+      "title": {
+        "options": {
+          "show": false,
+          "text": "",
+          "case": "none",
+          "position": "bottom-center",
+          "shift": 0,
+          "shape": "scalloped",
+          "padding": 4,
+          "background": "#f7f1e1",
+          "backgroundOpacity": 1,
+          "line": "single",
+          "lineWidth": 1.5,
+          "lineColor": "#2e3350"
+        },
+        "attrs": {
+          "font-family": "Almendra SC",
+          "font-size": "20px",
+          "fill": "#2e3350",
+          "letter-spacing": null
+        }
+      }
     }
   },
   "goods": {
@@ -586,6 +740,26 @@
       "scale": 1,
       "dx": 0,
       "dy": 0
+    },
+    "groups": {
+      "gridIndexes": {
+        "attrs": {
+          "opacity": null,
+          "fill": "#808080",
+          "font-family": "Arial",
+          "stroke": "#ffffff",
+          "stroke-opacity": null,
+          "stroke-width": 0,
+          "filter": null,
+          "mask": null
+        },
+        "options": {
+          "show": false,
+          "size": 0.25,
+          "dx": 0,
+          "dy": -1
+        }
+      }
     }
   },
   "heightmap": {
@@ -677,6 +851,13 @@
     },
     "options": {
       "arrows": false
+    }
+  },
+  "koppen": {
+    "attrs": {
+      "opacity": null,
+      "filter": null,
+      "mask": "url(#land)"
     }
   },
   "labels": {
@@ -1291,6 +1472,9 @@
       "stroke-linejoin": null,
       "filter": null,
       "mask": null
+    },
+    "options": {
+      "mode": "circles"
     }
   },
   "provinces": {
@@ -1356,7 +1540,7 @@
       },
       "frozen": {
         "attrs": {
-          "opacity": 0.95,
+          "opacity": 1,
           "fill": "#cdd4e7",
           "fill-opacity": null,
           "stroke": null,
@@ -1576,10 +1760,13 @@
     "attrs": {
       "opacity": 1,
       "fill": "#353540",
+      "font-family": "Georgia",
       "font-size": "10px"
     },
     "options": {
       "barSize": 2,
+      "barColor": "#3d3d3d",
+      "secondColor": "#ffffff",
       "label": "",
       "x": 99,
       "y": 99
@@ -1623,7 +1810,7 @@
   "temperature": {
     "attrs": {
       "fill": "#000000",
-      "fill-opacity": 0.3,
+      "fill-opacity": 0.6,
       "font-size": "8px",
       "stroke": null,
       "stroke-opacity": null,
@@ -1668,6 +1855,25 @@
       "rx": "5%",
       "ry": "5%",
       "filter": "blur(20px)"
+    }
+  },
+  "winds": {
+    "attrs": {
+      "opacity": 0.7
+    },
+    "options": {
+      "display": "animation",
+      "colorBy": "humidity",
+      "wet": "#1f4e79",
+      "dry": "#b5521b",
+      "shading": true,
+      "storms": "#5a3d8c",
+      "hurricanes": "#c0392b",
+      "calms": "#f2d24b",
+      "density": 1,
+      "length": 1,
+      "speed": 1,
+      "width": 1
     }
   },
   "zones": {

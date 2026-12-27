@@ -1,3 +1,4 @@
+import { BIOME_TYPES } from "@/data/biomes";
 import {
   BANNERS,
   BEASTS,
@@ -18,10 +19,10 @@ import {
   UNKNOWN_WILD,
   UPLAND_TERMS
 } from "@/data/journey-lore";
-import type { Burg } from "@/model/political/burgs-generator";
 import { Names } from "@/model/society/names/names-generator";
 import type { Transport, TransportDomain } from "@/model/story/journeys/transports-generator";
 import { Transports } from "@/model/story/journeys/transports-generator";
+import type { Burg } from "@/types/burg";
 import type { Journey, JourneyPoint, JourneySegment } from "@/types/journey";
 import { getAdjective } from "@/utils/language-utils";
 import { P, ra, rand, rw } from "@/utils/probability-utils";
@@ -490,9 +491,10 @@ function describeWild(cellId: number): string {
   if (height >= 70) return ra(HIGHLAND_TERMS);
   if (height >= 50) return ra(UPLAND_TERMS);
 
-  const biome = pack.biomes?.[pack.cells.biome?.[cellId] ?? 0];
+  const biome = options.map.biomes[pack.cells.biome?.[cellId]];
   if (!biome?.name) return UNKNOWN_WILD;
-  return BIOME_TERMS[biome.name] ?? biome.name.toLowerCase();
+  const type = BIOME_TYPES.find(type => biome.types?.includes(type));
+  return type ? BIOME_TERMS[type] : biome.name.toLowerCase();
 }
 
 function describeWater(leg: PlannedLeg): string {

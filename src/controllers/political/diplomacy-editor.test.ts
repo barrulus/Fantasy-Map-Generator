@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
-
 import { select } from "d3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DiplomacyEditor } from "@/controllers/political/diplomacy-editor";
 import { Pack } from "@/model/graph/pack-generator";
 import type { State } from "@/model/political/states-generator";
 import { Events } from "@/model/story/events";
 import { Layers } from "@/renderers/layers";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
+import { DiplomacyEditor } from "./diplomacy-editor";
 
 vi.mock("@/renderers/layers", async () => ({
   Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, show: vi.fn(), hide: vi.fn(), draw: vi.fn() }
@@ -17,7 +16,7 @@ vi.mock("@/utils/path-utils", async importOriginal => ({
   ...(await importOriginal<typeof import("@/utils/path-utils")>()),
   getVertexPath: (cells: number[]) => `M${cells.join()}`
 }));
-vi.mock("@/ui/tooltips", () => ({ tip: vi.fn(), clearMainTip: vi.fn(), loadingTip: { start: vi.fn(), end: vi.fn() } }));
+vi.mock("@/ui/toasts", () => ({ toast: vi.fn() }));
 vi.mock("@/ui/map/viewbox-events", () => ({
   applyDefaultViewboxEvents: vi.fn(() => select("#viewbox").on("click", null).on(".drag", null))
 }));
@@ -63,7 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = `<div id="dialogs"></div>
     <svg><g id="viewbox"><g id="statesBody" data-group="statesBody"><path id="state1" d="M1,0" /><path id="state2" d="M2,0" /><path id="state3" d="M3,0" /></g>
-    <g id="statesHalo" data-group="statesHalo"></g><g id="debug" data-layer="debug"></g></g></svg>`;
+    <g id="statesHalo" data-group="statesHalo"></g><g id="controls" data-layer="controls"></g></g></svg>`;
   states = [
     { i: 0, name: "Neutrals", diplomacy: [] },
     { i: 1, name: "One", fullName: "State One", diplomacy: ["x", "x", "Rival", "Neutral", "x"] },
@@ -139,7 +138,7 @@ describe("painting relations", () => {
 
   test("starts with the first relation and remembers the last chosen one", async () => {
     vi.resetModules();
-    const { DiplomacyEditor: fresh } = await import("@/controllers/political/diplomacy-editor");
+    const { DiplomacyEditor: fresh } = await import("./diplomacy-editor");
     Object.assign((await import("@/model/graph/pack-generator")).Pack, {
       findCell: (x: number) => (x < 6 ? x : undefined)
     });
@@ -266,6 +265,6 @@ describe("lifecycle", () => {
     states[2].removed = states[3].removed = true;
     DiplomacyEditor.open(1);
     expect(document.getElementById("diplomacyEditor")).toBeNull();
-    expect(tip).toHaveBeenCalledWith("There should be at least 2 states to edit the diplomacy", false, "error");
+    expect(toast).toHaveBeenCalledWith("There should be at least 2 states to edit the diplomacy", "error");
   });
 });

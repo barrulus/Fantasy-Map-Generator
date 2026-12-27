@@ -1,10 +1,10 @@
 // @vitest-environment node
 import "@/model/physical/river-generator";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Burg } from "@/model/political/burgs-generator";
 import fixture from "@/services/previews/fixtures/lougy-waterfront.json";
 import { surveyBurgRivers } from "@/services/previews/river-water-survey";
 import { burgWaterfront } from "@/services/previews/settlemaker-burg";
+import type { Burg } from "@/types/burg";
 
 afterEach(() => vi.unstubAllGlobals());
 

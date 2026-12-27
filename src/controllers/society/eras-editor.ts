@@ -1,12 +1,12 @@
 import { Controllers } from "@/controllers";
 import type { Era } from "@/data/development";
+import { eraName } from "@/data/id-labels";
 import { Options } from "@/model/options/options-model";
 import { Development } from "@/model/society/development-generator";
 import { getEraColor } from "@/renderers/overlays/development-overlay";
-import { eraName } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
 import { type EditorColumn, getRowId, initColumnVisibility, renderEditorHeader } from "@/ui/dialog/table";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { t } from "@/utils/i18n";
 import { ensureEl, findEl } from "@/utils/node-utils";
 import { escapeHtml } from "@/utils/string-utils";
@@ -16,7 +16,8 @@ const position = { my: "center", at: "center", of: "svg" };
 
 const columns: EditorColumn<Era>[] = [
   { key: "name", label: t("Era"), width: "14em", permanent: true },
-  { key: "levels", label: t("Levels"), width: "5em" }
+  { key: "levels", label: t("Levels"), width: "5em" },
+  { key: "actions", width: "1.4em", permanent: true }
 ];
 
 function open(): void {
@@ -77,7 +78,7 @@ function onNameChange(this: HTMLInputElement): void {
   const name = this.value.trim();
   if (!name) {
     this.value = eraName(era.name);
-    tip(t("Name cannot be empty"), true, "error", 8000);
+    toast(t("Name cannot be empty"), "error");
     return;
   }
 

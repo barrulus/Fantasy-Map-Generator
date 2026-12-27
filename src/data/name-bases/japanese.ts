@@ -403,7 +403,7 @@ export const japanese: WrittenNameBase = {
     { match: "(?<!\\+\\+(?:no|ga))\\+\\+t(?=[aeiou])(?!aki)(?![^+]*[gzjdb])", replace: "++d", at: "join", chance: 0.5 },
     { match: "(?<!\\+\\+(?:no|ga))\\+\\+[hf](?=[aeiou])(?![^+]*[gzjdb])", replace: "++b", at: "join", chance: 0.5 },
     // a foreign name is said in syllables: Bristol is Burisutoru, Frank Furanku
-    String.raw`
+    `
 l => r | foreign
 v => b | foreign
 x => kus | foreign
@@ -717,6 +717,7 @@ song: uta
 # numerals
 two: futa 4, ni 2
 three: mi 5, san 2
+four: yo 4, shi 2
 five: itsu 3, go 3
 seven: nana 4, shichi
 nine: ku 3, kokono 2

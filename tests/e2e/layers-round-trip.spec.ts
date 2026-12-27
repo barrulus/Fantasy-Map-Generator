@@ -40,21 +40,21 @@ test.describe("layers round-trip", () => {
     await page.goto("/?seed=other-seed&width=1280&height=720");
     await waitForMap(page);
     await page.locator("#mapToLoad").setInputFiles({ name: "round-trip.map", mimeType: "text/plain", buffer });
-    await expect(page.locator("#tooltip")).toContainText("Map is successfully loaded", { timeout: 120000 });
+    await expect(page.locator("#toasts")).toContainText("Map is successfully loaded", { timeout: 120000 });
 
     const after = await page.evaluate(() => FMG.Layers.state);
     expect(after).toEqual(before);
 
-    // the registry order is the document order of the svg groups
+    // the registry order is the document order of the layers
     const svgOrder = await page.evaluate(() =>
-      Array.from(document.querySelectorAll("#viewbox > *"), node => node.id)
+      Array.from(document.querySelectorAll("#viewbox [data-layer]"), node => node.id)
     );
     expect(svgOrder.indexOf("texture")).toBeGreaterThan(svgOrder.indexOf("rivers"));
 
     // and the state is projected onto the dom
     const visibility = await page.evaluate(() => ({
-      biomes: document.getElementById("biomes")!.style.display,
-      labels: document.getElementById("labels")!.style.display
+      biomes: document.querySelector<SVGElement>("#biomesLayer")!.style.display,
+      labels: document.querySelector<SVGElement>("#labelsLayer")!.style.display
     }));
     expect(visibility).toEqual({ biomes: "", labels: "none" });
 

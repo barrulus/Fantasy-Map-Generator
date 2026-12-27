@@ -24,11 +24,10 @@ vi.mock("@/ui/dialog/limitation-picker", () => ({
   limitationTip: () => "",
   pickLimitation: ({ onApply }: { onApply: (allowed: number[]) => void }) => onApply(limitation.allowed)
 }));
-vi.mock("@/ui/tooltips", () => ({ tip: vi.fn(), loadingTip: { start: vi.fn(), end: vi.fn() } }));
 vi.mock("@/renderers/layers", async () => ({
   Layers: { ...(await import("@/renderers/layers.testing")).layerLookup, isOn: () => true, show: vi.fn() }
 }));
-vi.mock("@/renderers/draw-relief-icons", () => ({ redrawRelief: vi.fn() }));
+vi.mock("@/renderers/icons/relief-icons", () => ({ ReliefIcons: { redraw: vi.fn() } }));
 vi.mock("@/ui/dialog/dialog", async importOriginal => {
   const { Dialog } = await importOriginal<typeof import("@/ui/dialog/dialog")>();
   return { Dialog: Object.assign(Dialog, { confirm: ({ onConfirm }: { onConfirm?: () => void }) => onConfirm?.() }) };

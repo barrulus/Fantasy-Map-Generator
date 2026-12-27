@@ -1,6 +1,7 @@
 import { Controllers } from "@/controllers";
 import { CULTURE_TYPES } from "@/data/culture-types";
 import { CULTURE_TYPE_LABELS, DEMAND_CATEGORY_LABELS } from "@/data/id-labels";
+import { KOPPEN_CLASSES, KOPPEN_CODES, type KoppenClass } from "@/data/koppen";
 import { DEMAND_CATEGORY_ICONS, DEMAND_PRIORITY } from "@/model/economy/demand";
 import { DEFAULT_CARRIAGE, DEFAULT_CLUSTERING, Goods } from "@/model/economy/goods-generator";
 import { Icons } from "@/model/icons";
@@ -15,7 +16,8 @@ import { eraLabel } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
 import { refreshEditors } from "@/ui/dialog/dialog-helpers";
 import { bindEconomyWiki, economyWikiButton } from "@/ui/economy-view";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
+import { groupByValue } from "@/utils/array-utils";
 import { getRandomColor } from "@/utils/color-utils";
 import { sentences, t } from "@/utils/i18n";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -25,7 +27,7 @@ import { interpretDistribution } from "./goods-distribution-editor";
 
 function open(editedGood?: Good, onUpdate?: () => void): void {
   const demandCoverageState: Partial<Record<DemandCategory, number>> = { ...(editedGood?.demandCoverage || {}) };
-  const biomeOutputState: Partial<Record<number, number>> = { ...(editedGood?.biomeOutput || {}) };
+  const koppenOutputState: Partial<Record<KoppenClass, number>> = { ...(editedGood?.koppenOutput || {}) };
 
   const demandCoverageSummary = (): string => {
     const entries = DEMAND_PRIORITY.map(cat => [cat, demandCoverageState[cat] ?? 0] as const).filter(([, v]) => v > 0);
@@ -35,10 +37,9 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
       .join(", ");
   };
 
-  const biomeOutputSummary = (): string => {
-    const entries = Object.entries(biomeOutputState).filter(([, v]) => (v ?? 0) > 0);
-    if (!entries.length) return t("None");
-    return entries.map(([id, v]) => `${pack.biomes[Number(id)].name}: ${v}`).join(", ");
+  const koppenOutputSummary = (): string => {
+    const codes = KOPPEN_CODES.filter(code => (koppenOutputState[code] ?? 0) > 0);
+    return listByValue(new Map(codes.map(code => [code, koppenOutputState[code]!])), renderKoppen);
   };
 
   const multipliers: { [K in MultiplierDimKey]?: Partial<Record<string, number>> } = {
@@ -46,6 +47,7 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
     culture: { ...(editedGood?.multipliers?.culture ?? {}) },
     state: { ...(editedGood?.multipliers?.state ?? {}) },
     religion: { ...(editedGood?.multipliers?.religion ?? {}) },
+    koppen: { ...(editedGood?.multipliers?.koppen ?? {}) },
     biome: { ...(editedGood?.multipliers?.biome ?? {}) },
     zone: { ...(editedGood?.multipliers?.zone ?? {}) }
   };
@@ -53,8 +55,10 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
   const multiplierSummary = (dim: MultiplierDimKey): string => {
     const vals = multipliers[dim] ?? {};
     const entries = Object.entries(vals).filter(([, v]) => v !== 1);
-    if (!entries.length) return t("None");
-    return entries.map(([id, v]) => `${getMultiplierEntityName(dim, id)} ×${rn(v!, 2)}`).join(", ");
+    const values = new Map(entries.map(([id, v]) => [id, rn(v!, 2)]));
+    if (dim === "koppen") return listByValue(values, id => renderKoppen(id as KoppenClass), "×");
+    if (dim === "biome") return listByValue(values, renderBiome, "×");
+    return listByValue(values, id => escapeHtml(getMultiplierEntityName(dim, id)), "×", ", ");
   };
 
   const renderMultiplierRow = (dim: MultiplierDimKey, label: string) => /*html*/ `
@@ -177,7 +181,7 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
               clustering: distribution && clustering !== DEFAULT_CLUSTERING ? clustering : null,
               demandCoverage: demandCoverageState,
               multipliers: buildFinalMultipliers() ?? null,
-              biomeOutput: Object.keys(biomeOutputState).length ? biomeOutputState : null,
+              koppenOutput: Object.keys(koppenOutputState).length ? koppenOutputState : null,
               recipes: recipes.length ? recipes : null
             });
             editedGood.distribution = distribution || undefined; // code the user typed, checked above; never an operation
@@ -211,14 +215,14 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
               demandCoverage: demandCoverageState,
               multipliers: buildFinalMultipliers(),
               distribution: distribution || undefined,
-              biomeOutput: Object.keys(biomeOutputState).length ? biomeOutputState : undefined,
+              koppenOutput: Object.keys(koppenOutputState).length ? koppenOutputState : undefined,
               recipes: recipes.length ? recipes : undefined
             };
             Options.set(({ map }) => map.goods.push(good));
             Goods.regeneratePlacement(good.i);
           }
 
-          tip(editedGood ? t("Good is updated") : t("Good is added"), false, "success", 5000);
+          toast(editedGood ? t("Good is updated") : t("Good is added"), "success");
           onUpdate?.();
           Dialog.close("goodEditor");
           if (editedGood) App.openEconomyRegeneration(["production"]);
@@ -247,6 +251,9 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
       .ge-color           { width:2.4em; height:1.4em; padding:0; border:none; }
       .ge-edit            { justify-self:end; }
       .ge-summary         { line-height:1.35; }
+      .ge-values          { display:grid; grid-template-columns:auto 1fr; gap:.15em .7em; }
+      .ge-koppen          { display:inline-block; width:3.3em; } /* the codes line up in columns */
+      .ge-biome           { display:inline-block; margin-right:.5em; }
       .ge-dist            { color:#555; line-height:1.35; }
       .ge-note            { color:#777; font-style:italic; font-size:.9em; }
       .ge-error           { color:#b20000; min-height:1.2em; }
@@ -305,9 +312,9 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
       <div>
         <div class="ge-section-title">${t("Raw Production")}</div>
         <div class="ge-grid">
-          <label class="ge-top" data-tip="${t("For raw resources: sets the baseline production per biome")}">${t("Rural production")}</label>
-          <span id="biomeProductionSummary" class="ge-summary">${biomeOutputSummary()}</span>
-          <button class="bpEdit icon-pencil ge-edit ge-top" data-tip="${t("Edit biome baseline production")}"></button>
+          <label class="ge-top" data-tip="${t("For raw resources: sets the baseline production per Köppen class")}">${t("Rural production")}</label>
+          <span id="koppenProductionSummary" class="ge-summary">${koppenOutputSummary()}</span>
+          <button class="bpEdit icon-pencil ge-edit ge-top" data-tip="${t("Click to change")}"></button>
 
           <label class="ge-top" data-tip="${t("Where the raw good is produced")}">${t("Deposit distribution")}</label>
           <div id="newGoodDistribution" class="ge-dist" data-tip="${escapeHtml(distribution)}">${escapeHtml(interpretDistribution(distribution))}</div>
@@ -351,6 +358,7 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
           ${renderMultiplierRow("culture", MULTIPLIER_LABELS.culture)}
           ${renderMultiplierRow("state", MULTIPLIER_LABELS.state)}
           ${renderMultiplierRow("religion", MULTIPLIER_LABELS.religion)}
+          ${renderMultiplierRow("koppen", MULTIPLIER_LABELS.koppen)}
           ${renderMultiplierRow("biome", MULTIPLIER_LABELS.biome)}
           ${renderMultiplierRow("zone", MULTIPLIER_LABELS.zone)}
         </div>
@@ -367,7 +375,7 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
     const defaultGoodId = options.map.goods[0]?.i ?? 0;
     const sortedGoods = [...options.map.goods].sort((a, b) => a.name.localeCompare(b.name));
 
-    const isRawProductionEmpty = () => !Object.values(biomeOutputState).some(v => (v ?? 0) > 0) && !distribution;
+    const isRawProductionEmpty = () => !Object.values(koppenOutputState).some(v => (v ?? 0) > 0) && !distribution;
 
     // a good is either gathered (raw) or made from recipes (manufactured)
     const updateTypeNotes = () => {
@@ -483,7 +491,7 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
         openMultiplierPopup(dim, multipliers[dim] ?? {}, values => {
           multipliers[dim] = values;
           const summaryEl = findEl(`mSummary_${dim}`);
-          if (summaryEl) summaryEl.textContent = multiplierSummary(dim);
+          if (summaryEl) summaryEl.innerHTML = multiplierSummary(dim);
         });
       });
     });
@@ -498,11 +506,11 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
     });
 
     dialog.querySelector<HTMLButtonElement>(".bpEdit")!.addEventListener("click", () => {
-      openBiomeProductionPopup({ ...biomeOutputState }, values => {
-        Object.keys(biomeOutputState).forEach(k => void delete biomeOutputState[+k]);
-        Object.assign(biomeOutputState, values);
-        const summaryEl = findEl("biomeProductionSummary");
-        if (summaryEl) summaryEl.textContent = biomeOutputSummary();
+      openRuralProductionPopup({ ...koppenOutputState }, values => {
+        for (const code of KOPPEN_CODES) delete koppenOutputState[code];
+        Object.assign(koppenOutputState, values);
+        const summaryEl = findEl("koppenProductionSummary");
+        if (summaryEl) summaryEl.innerHTML = koppenOutputSummary();
         updateTypeNotes();
       });
     });
@@ -547,7 +555,7 @@ function open(editedGood?: Good, onUpdate?: () => void): void {
   }
 }
 
-type MultiplierDimKey = "cultureType" | "culture" | "state" | "religion" | "biome" | "zone";
+type MultiplierDimKey = "cultureType" | "culture" | "state" | "religion" | "koppen" | "biome" | "zone";
 
 const MULTIPLIER_LEGEND = `1 = ${t("no effect")}, 0 = ${t("fully suppressed")}`;
 
@@ -556,6 +564,7 @@ const MULTIPLIER_LABELS: Record<MultiplierDimKey, string> = {
   culture: t("Culture"),
   state: t("State"),
   religion: t("Religion"),
+  koppen: t("Köppen"),
   biome: t("Biome"),
   zone: t("Zone")
 };
@@ -565,8 +574,33 @@ function getMultiplierEntityName(dim: MultiplierDimKey, id: string): string {
   if (dim === "culture") return pack.cultures[+id]?.name ?? `Culture ${id}`;
   if (dim === "state") return pack.states[+id]?.name ?? `State ${id}`;
   if (dim === "religion") return pack.religions[+id]?.name ?? `Religion ${id}`;
+  if (dim === "biome") return options.map.biomes[+id]?.name ?? `Biome ${id}`;
   if (dim === "zone") return pack.zones.find(z => z.i === +id)?.name ?? `Zone ${id}`;
-  return pack.biomes[+id]?.name ?? `Biome ${id}`;
+  return id;
+}
+
+const colorBox = (color: string) => `<fill-box fill="${escapeHtml(color)}" size=".8em" disabled></fill-box>`;
+
+const renderKoppen = (code: KoppenClass) =>
+  `<span class="ge-koppen" data-tip="${getKoppenLabel(code)}">${colorBox(KOPPEN_CLASSES[code].color)} ${code}</span>`;
+
+function renderBiome(id: string): string {
+  const name = getMultiplierEntityName("biome", id);
+  return `<span class="ge-biome">${colorBox(options.map.biomes[+id]?.color ?? "")} ${escapeHtml(name)}</span>`;
+}
+
+/** A row for each value with the keys that share it, the highest value first */
+function listByValue<K>(
+  values: ReadonlyMap<K, number>,
+  render: (key: K) => string,
+  prefix = "",
+  separator = " "
+): string {
+  if (!values.size) return t("None");
+  const rows = Array.from(groupByValue(values))
+    .sort(([a], [b]) => b - a)
+    .map(([value, keys]) => `<b>${prefix}${value}</b><div>${keys.map(render).join(separator)}</div>`);
+  return `<div class="ge-values">${rows.join("")}</div>`;
 }
 
 function openMultiplierPopup(
@@ -602,10 +636,18 @@ function openMultiplierPopup(
         .map(r => ({ id: String(r.i), name: r.name, color: r.color }));
       label = MULTIPLIER_LABELS.religion;
       break;
+    case "koppen":
+      entities = KOPPEN_CODES.map(code => ({
+        id: code,
+        name: getKoppenLabel(code),
+        color: KOPPEN_CLASSES[code].color
+      }));
+      label = MULTIPLIER_LABELS.koppen;
+      break;
     case "biome":
-      entities = pack.biomes
-        .filter(biome => !biome.removed)
-        .map(({ i, name, color }) => ({ id: String(i), name, color }));
+      entities = options.map.biomes
+        .filter(b => !b.removed)
+        .map(b => ({ id: String(b.i), name: b.name, color: b.color }));
       label = MULTIPLIER_LABELS.biome;
       break;
     case "zone":
@@ -687,36 +729,34 @@ function openDemandCoveragePopup(
   });
 }
 
-function openBiomeProductionPopup(
-  currentValues: Partial<Record<number, number>>,
-  onApply: (values: Partial<Record<number, number>>) => void
+const getKoppenLabel = (code: KoppenClass) => `${code}: ${KOPPEN_CLASSES[code].name}`;
+
+function openRuralProductionPopup(
+  currentValues: Partial<Record<KoppenClass, number>>,
+  onApply: (values: Partial<Record<KoppenClass, number>>) => void
 ) {
-  const rows = pack.biomes
-    .filter(biome => !biome.removed)
-    .map(({ i, name }) => {
-      const val = currentValues[i] ?? 0;
-      return `<span>${escapeHtml(name)}</span><input type="number" class="bpPopupInput" data-id="${i}" min="0" step="0.01" style="width:5em;" value="${val}" />`;
-    })
-    .join("");
+  const rows = KOPPEN_CODES.map(code => {
+    const val = currentValues[code] ?? 0;
+    return `${colorBox(KOPPEN_CLASSES[code].color)}<span>${getKoppenLabel(code)}</span><input type="number" class="bpPopupInput" data-id="${code}" min="0" step="0.01" style="width:5em;" value="${val}" />`;
+  }).join("");
 
   const popupEl = document.createElement("div");
-  popupEl.innerHTML = `<div style="max-height:320px;overflow-y:auto;padding:.2em;"><div style="display:grid;grid-template-columns:1fr 5em;gap:.3em .5em;align-items:center;">${rows}</div></div>`;
+  popupEl.innerHTML = `<div style="max-height:320px;overflow-y:auto;padding:.2em;"><div style="display:grid;grid-template-columns:auto 1fr 5em;gap:.3em .5em;align-items:center;">${rows}</div></div>`;
 
   Dialog.message({
-    id: "goodBiomeProduction",
+    id: "goodRuralProduction",
     message: popupEl,
-    title: t("Biome Baseline Production"),
+    title: t("Rural production"),
     width: "22em",
     buttons: [
       { label: t("Cancel") },
       {
         label: t("Apply"),
         onClick: () => {
-          const result: Partial<Record<number, number>> = {};
+          const result: Partial<Record<KoppenClass, number>> = {};
           popupEl.querySelectorAll<HTMLInputElement>(".bpPopupInput").forEach(input => {
-            const id = Number(input.dataset.id!);
             const v = Number(input.value);
-            if (Number.isFinite(v) && v > 0) result[id] = v;
+            if (Number.isFinite(v) && v > 0) result[input.dataset.id as KoppenClass] = v;
           });
           onApply(result);
         }

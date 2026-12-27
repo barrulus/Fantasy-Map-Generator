@@ -66,6 +66,7 @@ Terms every `id.json` string uses the same way. Rules for all catalogs are in
 | deity / believers          | dewa / penganut        |                                            |
 | folk / organized religion  | agama rakyat / agama terorganisasi |                                |
 | cult / heresy              | sekte / bidah          |                                            |
+| frame / band / trim (map border) | Bingkai / Pita utama / Lis | |
 
 ## Politics, military, economy
 
@@ -127,3 +128,15 @@ Terms every `id.json` string uses the same way. Rules for all catalogs are in
 | zoom / pan                 | zoom / geser                  |
 | chat / provider / API key  | obrolan / penyedia / API key  |
 | view-only                  | hanya lihat                   |
+
+## Climate
+
+| English          | Translation    |
+| ---------------- | -------------- |
+| Climate Editor   | Editor Iklim   |
+| World Editor     | Editor Dunia   |
+| prevailing winds | Angin dominan  |
+| monsoon          | Monsun         |
+| gyre             | Pusaran arus   |
+| anomaly          | Anomali        |
+| wind force       | Kekuatan angin |

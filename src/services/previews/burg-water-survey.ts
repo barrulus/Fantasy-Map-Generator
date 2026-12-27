@@ -1,10 +1,10 @@
 import { quadtree } from "d3";
 import { Coastline } from "@/model/physical/coastline-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { getKmInDistanceUnit } from "@/model/units";
 import { surveyBurgRivers } from "@/services/previews/river-water-survey";
 import type { WaterSurvey } from "@/services/previews/water-context-types";
 import { WATER_SURVEY_RADIUS_M, WaterSurveyIndex } from "@/services/previews/water-survey";
+import type { Burg } from "@/types/burg";
 
 let cached:
   | {

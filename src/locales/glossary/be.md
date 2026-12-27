@@ -75,6 +75,7 @@ Terms every `be.json` string uses the same way. Rules for all catalogs are in
 | deity / believers             | боства / вернікі                   |                                                       |
 | folk / organized religion     | народная / арганізаваная рэлігія   |                                                       |
 | cult / heresy                 | культ / ерась                      |                                                       |
+| frame / band / trim (map border) | Рамка / Паласа / Кант | |
 
 ## Politics, military, economy
 
@@ -161,3 +162,14 @@ Column headers and layer names sit in fixed-width cells, so these short forms ar
 | map size (emblem)          | Памер      | emblem editor                  |
 | viewport size              | Памер акна | options                        |
 
+## Climate
+
+| English          | Translation      |
+| ---------------- | ---------------- |
+| Climate Editor   | Рэдактар клімату |
+| World Editor     | Рэдактар свету   |
+| prevailing winds | Пераважныя вятры |
+| monsoon          | Мусон            |
+| gyre             | Кругаварот       |
+| anomaly          | Анамалія         |
+| wind force       | Сіла ветру       |

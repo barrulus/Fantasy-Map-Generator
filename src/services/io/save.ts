@@ -2,7 +2,6 @@ import { GraphOverride } from "@/model/graph/graph-override";
 import { mapHistory } from "@/model/map-history";
 import { Notes } from "@/model/story/notes";
 import { Layers } from "@/renderers/layers";
-import { restoreOceanVectors } from "@/renderers/ocean-cache";
 import { Services } from "@/services";
 import { getUsedFonts } from "@/services/fonts";
 import { getFileName } from "@/services/io/file-name";
@@ -11,13 +10,11 @@ import { saveToFileSystem } from "@/services/io/save-to-file";
 import { savedMessage } from "@/services/platform";
 import { VERSION } from "@/services/versioning";
 import { Dialog } from "@/ui/dialog/dialog";
-import { restoreFeatureMaskBounds } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { link, parseError } from "@/utils/common-utils";
 import { isElectron } from "@/utils/environment";
 import { sentences, t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
-import { ensureEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 
 // Save the whole .map project to storage, machine or cloud
@@ -27,7 +24,7 @@ type Writer = () => Promise<void>;
 const toStorage = (): Promise<void> =>
   save(async () => {
     await writeToStorage(prepareMapData(), "quick");
-    tip(t("Map is saved to the browser storage"), false, "success");
+    toast(t("Map is saved to the browser storage"), "success");
     void navigator.storage?.persist?.(); // ask the browser not to evict the saves; asked on a user gesture only
   });
 const toMachine = (overwrite = false, viewOnly = false): Promise<void> =>
@@ -40,8 +37,8 @@ const mapFileName = (viewOnly: boolean): string => `${getFileName()}${viewOnly ?
 
 async function save(write: Writer): Promise<void> {
   if (options.app.mode)
-    return tip(t("Map cannot be saved in EDIT mode, please complete the edit and retry"), false, "error");
-  if (options.map.viewOnly) return tip(t("The map is in view-only mode and cannot be saved"), false, "warn");
+    return toast(t("Map cannot be saved in EDIT mode, please complete the edit and retry"), "error");
+  if (options.map.viewOnly) return toast(t("The map is in view-only mode and cannot be saved"), "warn");
   Dialog.closeAll(undefined, { keepMessages: true }); // save may be asked from a message
 
   try {
@@ -98,36 +95,9 @@ function prepareMapData(viewOnly = false): string {
   const layers = JSON.stringify(Layers.state);
   const graphOverride = JSON.stringify(GraphOverride.state);
 
-  // TEMPORARY SAFETY MEASURE for the next few versions: record 5 keeps the svg no current map reads; drop this block then
-  const cloneEl = ensureEl("map").cloneNode(true) as SVGSVGElement;
-
-  restoreOceanVectors(cloneEl);
-  restoreFeatureMaskBounds(cloneEl);
-
-  // reset transform values to default
-  cloneEl.setAttribute("width", String(options.map.graph.width));
-  cloneEl.setAttribute("height", String(options.map.graph.height));
-  cloneEl.querySelector("#viewbox")?.removeAttribute("transform");
-
-  // relief icons are stored in pack.relief, the layer holds only the currently visible ones
-  Layers.get("relief").find(cloneEl)?.replaceChildren();
-
-  // ice shapes are stored in pack.ice, the layer holds only the currently visible ones
-  const cloneIce = Layers.get("ice").find(cloneEl);
-  if (cloneIce) cloneIce.innerHTML = "";
-  for (const group of Array.from(Layers.get("emblems").find(cloneEl)?.children ?? [])) group.innerHTML = "";
-
-  Layers.get("rulers").find(cloneEl)?.replaceChildren(); // always remove rulers
-  Layers.get("trade").find(cloneEl)?.replaceChildren(); // always remove transient trade animations
-  cloneEl.querySelector("#journeyOverlay")?.remove(); // transient journey path-editing handles
-  cloneEl.querySelector("#journeyTravel")?.remove(); // transient journey travel animation
-
-  const serializedSVG = new XMLSerializer().serializeToString(cloneEl);
-
   const { spacing, cellsX, cellsY, boundary, points, features } = grid;
   const gridGeneral = JSON.stringify({ spacing, cellsX, cellsY, boundary, points, features });
   const packFeatures = JSON.stringify(pack.features);
-  const biomes = JSON.stringify(pack.biomes);
   const cultures = JSON.stringify(pack.cultures);
   const states = JSON.stringify(pack.states);
   const burgs = JSON.stringify(pack.burgs);
@@ -153,9 +123,9 @@ function prepareMapData(viewOnly = false): string {
     params,
     settings,
     "", // deprecated separate mapCoordinates, now options.map.geography.coordinates
-    biomes,
+    "", // deprecated biomes, now options.map.biomes
     "", // deprecated notes array, now a note field on the entity it describes
-    serializedSVG, // temporary, see above
+    "", // deprecated svg: the map is drawn from its data
     gridGeneral,
     grid.cells.h,
     grid.cells.prec,
@@ -226,7 +196,7 @@ async function writeToMachine(overwrite: boolean, viewOnly: boolean): Promise<vo
 export function notifySaveOutcome(outcome: SaveOutcome): void {
   if (outcome.type === "cancelled") return;
   if (outcome.type === "saved") {
-    tip(t("Map is saved to “{{file}}”", { file: outcome.filename }), true, "success", 8000);
+    toast(t("Map is saved to “{{file}}”", { file: outcome.filename }), "success");
     return;
   }
 
@@ -245,12 +215,12 @@ export function notifySaveOutcome(outcome: SaveOutcome): void {
       // Storage preferences must never prevent a download.
     }
   }
-  tip(message, true, "success", 12000);
+  toast(message, "success");
 }
 
 async function writeToDropbox(mapData: string, filename: string): Promise<void> {
   await Services.Cloud.save(filename, mapData);
-  tip(t("Map is saved to your Dropbox"), true, "success", 8000);
+  toast(t("Map is saved to your Dropbox"), "success");
 }
 
 export const Save = { toStorage, toMachine, toDropbox, prepareMapData, writeToStorage };

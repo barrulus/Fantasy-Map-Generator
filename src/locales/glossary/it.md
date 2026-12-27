@@ -54,6 +54,7 @@ Terms every `it.json` string uses the same way. Rules for all catalogs are in
 | note / legend                   | nota / legenda                 |                                           |
 | submap                          | sottomappa                     |                                           |
 | neutrals / wildlands            | not translated                 | map content                               |
+| frame / band / trim (map border) | Cornice / Fascia / Bordino | |
 
 ## Politics, military, economy
 
@@ -101,3 +102,15 @@ Terms every `it.json` string uses the same way. Rules for all catalogs are in
 | cancel           | annulla              | the action; “Chiudi” for closing a window         |
 | close            | chiudi               | “Chiudi” for a window or dialog; context `distance` for the measure “vicino” |
 | view-only        | sola lettura         |                                                   |
+
+## Climate
+
+| English          | Translation         |
+| ---------------- | ------------------- |
+| Climate Editor   | Editor del clima    |
+| World Editor     | Editor del mondo    |
+| prevailing winds | Venti dominanti     |
+| monsoon          | Monsone             |
+| gyre             | Vortice oceanico    |
+| anomaly          | Anomalia            |
+| wind force       | Forza del vento     |

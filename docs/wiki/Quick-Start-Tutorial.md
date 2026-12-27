@@ -66,13 +66,13 @@ Let’s move to the settings overview. Open the Menu and click on the _Options_ 
 * _Heightmap_: template to be applied on heightmap generation. Basically a type of the landmass: high island, continents, archipelago etc. You can create your own template or change the existing in the _Template Editor_ (part of the _Heightmap Editor_ tools).
 * _Cultures number_: the number of cultures to be generated. Cultures can be edited via the _Cultures Editor_.
 * _Cultures set_: a set of cultures to be used for map generation. Can be a list of real-world-like or fantasy cultures.
-* _States number_: the number of countries (_states_) to be generated. States can be edited via the _States Editor_.
+* _States number_: the number of countries (_states_) to be generated. States are listed in the _States Overview_; click a state's line or its label on the map to edit it.
 * _Burgs number_: the number of burgs (settlements) to be generated. If there is not enough suitable space for the requested number, the Generator will place fewer. Set it to `auto` to let the Generator decide.
 * _Religions number_: the number of religions to be generated. Controls only the number of organized religions and cults. Religions can be edited via the _Religions Editor_.
 
 Interface settings:
 * _Interface size_: size of the control panes. If the GUI size is too small, please also check out browser's zoom level (<kbd>Ctrl +</kbd>, <kbd>Ctrl -</kbd>).
-* _Tooltip size_: size of the tooltips displayed at the bottom of the screen.
+* _Tooltip size_: size of the tooltips by the pointer, the messages and the status line at the bottom of the screen.
 * _Theme color_: main color of the control panes.
 * _Transparency_: opacity of the control panes.
 * _Azgaar Assistant_: show or hide the call bubble in the bottom right corner. The Assistant answers questions about using the Generator. Connect your own AI key or local model to ask about the open map and get note and name changes proposed for you to apply.
@@ -102,7 +102,9 @@ Click on _Climate_ in the _Configure_ row to set up map position on a globe and 
 
 The Globe on the right shows relative position of the map as a brighter area. The map position is calculated based on two inputs: _Map size_ and _Latitudes_. The North is always on the top, the West is on the left and so on. Map size defines a relative size of the map to the whole world. With 100% size the generated map will cover all the world; with 50% - half of the world and so on. If the size is not 100%, the map can be shifted towards North or South. The shift is controlled by the _Latitudes_ input. With Latitudes equal to 0 the map North edge will be at the North pole, with 100 - South edge will be on the South pole, with 50 - the world equator will lie through the center of the map.
 
-The map latitudes affects the temperature gradient and winds applied to the map. You can change the temperature on Equator and Poles and it will be re-calculated based on map position on a globe. To change winds use the arrows on the right. Please note that wind is also latitude-dependent.
+The map latitudes affects the temperature gradient and winds applied to the map. You can change the temperature on Equator and Poles and it will be re-calculated based on map position on a globe. To change the prevailing winds open _Tools_ → _Climate_ and unfold **Prevailing winds**: drag a wind's dial to turn it, or type its latitude to move it. Winds drive the ocean currents, and both shape temperature and precipitation: turn on the _Winds_ and _Currents_ layers to watch them.
+
+The generator places the gyres that turn the seas and the monsoons that bring summer rain to hot lands itself. In the Climate Editor open **Monsoons** or **Gyres** to see them on the map with what each of them changes; drag one, change its strength or add your own, and _Restore_ brings the generated ones back. To make one place warmer, colder, wetter or drier, add an **Anomaly**. See [How to control the climate](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Climate#how-to-control-the-climate) for which control to use. Turn on the _Temperature_ layer to see a warm current warm its coast, and _Precipitation_ to see which side of the mountains gets the rain. Mountains stop the wind: the higher the range, the less gets over, and the land behind it is dry.
 
 The _precipitation_ value defines how much vapor clouds can bring and spread across the map. The bigger the precipitation value, the greater number of rivers and fewer deserts you get. With zero precipitation the entire world will be an unlivable desert.
 

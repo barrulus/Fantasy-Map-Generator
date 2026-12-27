@@ -41,8 +41,8 @@ import { confirmCleanupData } from "@/services/versioning";
 import { Dialog } from "@/ui/dialog/dialog";
 import { closeEntityDialogs, refreshEditors } from "@/ui/dialog/dialog-helpers";
 import { checkbox } from "@/ui/elements/checkbox";
-import { changeMapZoom, resetZoom } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { Camera } from "@/ui/map/camera";
+import { toast } from "@/ui/toasts";
 import { isCtrlClick } from "@/utils/common-utils";
 import { t } from "@/utils/i18n";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -135,10 +135,10 @@ export const MAP_COMMANDS: MapCommand[] = [
   },
   {
     id: "editStatesButton",
-    name: t("States Editor"),
+    name: t("States Overview"),
     link: true,
     aliases: "countries kingdoms nations",
-    run: () => Controllers.StatesEditor.open()
+    run: () => Controllers.StatesOverview.open()
   },
   {
     id: "overviewBurgsButton",
@@ -202,6 +202,13 @@ export const MAP_COMMANDS: MapCommand[] = [
     link: true,
     aliases: "islands lakes oceans landmasses water bodies continents",
     run: () => Controllers.FeaturesOverview.open()
+  },
+  {
+    id: "overviewKoppenButton",
+    name: t("Köppen Classes Overview"),
+    link: true,
+    aliases: "climate classification zones",
+    run: () => Controllers.KoppenOverview.open()
   },
   {
     id: "overviewRiversButton",
@@ -393,11 +400,18 @@ export const MAP_COMMANDS: MapCommand[] = [
     run: () => Controllers.RiverGroupsEditor.open()
   },
   {
-    id: "world",
-    name: t("World Configurator"),
+    id: "editClimateButton",
+    name: t("Climate Editor"),
     link: true,
-    aliases: "climate size latitude temperature",
-    run: () => Controllers.WorldConfigurator.open()
+    aliases: "temperature precipitation winds currents monsoons gyres anomalies",
+    run: () => Controllers.ClimateEditor.open()
+  },
+  {
+    id: "editWorldButton",
+    name: t("World Editor"),
+    link: true,
+    aliases: "world configurator map size position globe latitude longitude meridian",
+    run: () => Controllers.WorldEditor.open()
   },
   {
     id: "overviewCellsButton",
@@ -485,7 +499,7 @@ export const MAP_COMMANDS: MapCommand[] = [
     name: t("States bubble chart"),
     link: true,
     aliases: "countries kingdoms area population bubble",
-    run: () => Controllers.StatesEditor.showChart()
+    run: () => Controllers.StatesOverview.showChart()
   },
   {
     id: "showProvincesChart",
@@ -614,9 +628,9 @@ export const MAP_COMMANDS: MapCommand[] = [
     aliases: "generate glaciers icebergs",
     run: () => confirmRegeneration("regenerateIce", regenerateIce)
   },
-  { id: "zoomReset", name: t("Reset Zoom"), aliases: "fit view whole map", run: () => resetZoom(1000) },
-  { id: "zoomIn", name: t("Zoom In"), aliases: "view closer", run: () => changeMapZoom(1.2) },
-  { id: "zoomOut", name: t("Zoom Out"), aliases: "view farther", run: () => changeMapZoom(0.8) },
+  { id: "zoomReset", name: t("Reset Zoom"), aliases: "fit view whole map", run: () => Camera.reset(1000) },
+  { id: "zoomIn", name: t("Zoom In"), aliases: "view closer", run: () => Camera.scaleBy(1.2) },
+  { id: "zoomOut", name: t("Zoom Out"), aliases: "view farther", run: () => Camera.scaleBy(0.8) },
   { id: "toggleOptions", name: t("Toggle Menu"), aliases: "options panel show hide", run: () => toggleOptions() },
   { id: "layersTab", name: t("Layers Tab"), link: true, aliases: "menu panel", run: () => openTab("layersTab") },
   {
@@ -655,6 +669,13 @@ export const MAP_COMMANDS: MapCommand[] = [
     run: () => Services.ExportMap.exportToJpeg()
   },
   { id: "exportTiles", name: t("Export as PNG Tiles"), aliases: "download zip", run: () => openExportToPngTiles() },
+  {
+    id: "exportAtlasPage",
+    name: t("Export Atlas page"),
+    link: true,
+    aliases: "export download print pdf state province burg sheet",
+    run: () => Controllers.AtlasExporter.open()
+  },
   {
     id: "exportJsonFull",
     name: `${t("Export to JSON")}: ${t("Full")}`,
@@ -981,8 +1002,8 @@ function regeneratePopulation(): void {
 
 function regenerateStates(): void {
   const { warning, error } = States.regenerate();
-  if (error) return void tip(error, false, "error");
-  if (warning) tip(warning, false, "warn");
+  if (error) return void toast(error, "error");
+  if (warning) toast(warning, "warn");
 
   Production.regenerate(); // the new states tax the deals
   Military.regenerate(); // after the economy, as armies are equipped from what their states consume

@@ -3,17 +3,17 @@
 import { leastIndex, select } from "d3";
 import type { GenerationConfig } from "@/app/lifecycle";
 import { registerMap } from "@/model/map-history";
-import type { Burg } from "@/model/political/burgs-generator";
 import { Layers } from "@/renderers/layers";
 import { Services } from "@/services";
 import { getRequestedMapSize } from "@/services/map-size";
 import { StylePresetsService } from "@/services/style-presets";
+import type { Burg } from "@/types/burg";
 import { App } from "@/ui/app-commands";
 import { toggleAssistant } from "@/ui/assistant-bubble";
 import { showReports } from "@/ui/dialog/dialog-helpers";
-import { fitMapToScreen } from "@/ui/map/canvas";
-import { zoomTo } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { Camera } from "@/ui/map/camera";
+import { applyGraphSize, fitMapToScreen } from "@/ui/map/canvas";
+import { toast } from "@/ui/toasts";
 import { t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
 import { ensureEl } from "@/utils/node-utils";
@@ -69,10 +69,12 @@ export async function generateMapOnLoad(config?: GenerationConfig): Promise<void
   await StylePresetsService.applyOnLoad(); // the previously selected default or custom style
   const generated = await App.generate(config);
   App.applyLayersPreset();
+  applyGraphSize();
   await Layers.loadIcons();
   Layers.drawAll();
   if (generated) registerMap();
   fitMapToScreen();
+  Camera.reset(0); // the frame may leave the map less room than the scale it starts at
   focusOn();
   toggleAssistant();
   if (generated) showReports();
@@ -102,17 +104,17 @@ export function focusOn(): void {
 
   if (cellParam) {
     const [x, y] = pack.cells.p[+cellParam];
-    zoomTo(x, y, zoom, 1600);
+    Camera.zoomTo(x, y, zoom, 1600);
     return;
   }
 
   if (burgParam) {
     const burg = Number.isNaN(+burgParam) ? pack.burgs.find(b => b.name === burgParam) : pack.burgs[+burgParam];
-    if (burg) zoomTo(burg.x, burg.y, zoom, 1600);
+    if (burg) Camera.zoomTo(burg.x, burg.y, zoom, 1600);
     return;
   }
 
-  zoomTo(
+  Camera.zoomTo(
     +(params.get("x") ?? 0) || options.map.graph.width / 2,
     +(params.get("y") ?? 0) || options.map.graph.height / 2,
     zoom,
@@ -176,8 +178,8 @@ function findBurgForMFCG(params: URLSearchParams): void {
       });
   }
 
-  zoomTo(burg.x, burg.y, 8, 1600);
-  tip(t("Here stands the glorious city of {{burg}}", { burg: burg.name }), true, "success", 15000);
+  Camera.zoomTo(burg.x, burg.y, 8, 1600);
+  toast(t("Here stands the glorious city of {{burg}}", { burg: burg.name }), "success");
 }
 
 /** Copy a link that reproduces the current map: the seed, the canvas size and whether options are pinned */
@@ -188,6 +190,6 @@ export function copyMapURL(): void {
 
   navigator.clipboard
     .writeText(location.host + location.pathname + search)
-    .then(() => tip(t("Map URL is copied to clipboard"), false, "success", 3000))
-    .catch(error => tip(t("Could not copy URL: {{error}}", { error: String(error) }), false, "error", 5000));
+    .then(() => toast(t("Map URL is copied to clipboard"), "success"))
+    .catch(error => toast(t("Could not copy URL: {{error}}", { error: String(error) }), "error"));
 }

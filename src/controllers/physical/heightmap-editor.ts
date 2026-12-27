@@ -28,6 +28,7 @@ import { HeightmapGenerator } from "@/model/physical/heightmap-generator";
 import { getHeightUnitRatio, heightToMeters } from "@/model/units";
 import { HeightmapColorSchemes } from "@/renderers/heightmap/heightmap-color-schemes";
 import { Layers } from "@/renderers/layers";
+import { OceanCanvas } from "@/renderers/ocean/ocean-canvas";
 import { moveCircle, removeCircle } from "@/renderers/overlays/brush-circle";
 import { drawDrainage, removeDrainage } from "@/renderers/overlays/drainage";
 import { undraw } from "@/renderers/undraw";
@@ -40,25 +41,26 @@ import type { GridGraph } from "@/types/grid-graph";
 import { Dialog } from "@/ui/dialog/dialog";
 import { refreshEditors, showReports } from "@/ui/dialog/dialog-helpers";
 import { dialogState } from "@/ui/dialog/state";
+import { Camera } from "@/ui/map/camera";
 import { applyGraphSize, fitMapToScreen } from "@/ui/map/canvas";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { redrawTracedImage, resetZoom } from "@/ui/map/zoom";
 import { sortableList } from "@/ui/sortable-list";
-import { clearMainTip, showMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
+import { changeViewMode } from "@/ui/view-mode-switch";
 import { last } from "@/utils/array-utils";
 import { createBrushStroke } from "@/utils/brush-utils";
 import { link, openURL, wiki } from "@/utils/common-utils";
 import { createFileInput, downloadFile, uploadFile } from "@/utils/file-utils";
 import { sentences, t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { createEl, ensureEl, findEl } from "@/utils/node-utils";
 import { lim, minmax, rn } from "@/utils/number-utils";
 import { generateSeed } from "@/utils/probability-utils";
 
 // the palette the image converter paints heights with: spectral, blue-low to red-high
 const heightColor = scaleSequential(interpolateSpectral);
-
-// Legacy app prompt shadows the DOM built-in (same pattern as burg-editor / route-groups-editor). TODO: replace with dialog
 
 type FilterState = { cellType: "all" | "land" | "water" };
 const dialogId = "heightmapEditor";
@@ -70,6 +72,7 @@ let edits: Uint8Array[] & { n: number } = Object.assign([], { n: 0 });
 let templateInput: HTMLInputElement | null = null;
 let riskBaseHeights: Uint8Array | null = null; // the heights of the map when Risk editing began
 let converterInput: HTMLInputElement | null = null;
+let stopTracing: (() => void) | undefined;
 
 function open(options?: { mode?: string; tool?: string }): void {
   filterState = dialogState.get(dialogId, "filters", (): FilterState => ({ cellType: "all" }));
@@ -78,10 +81,8 @@ function open(options?: { mode?: string; tool?: string }): void {
   const { mode, tool } = options || {};
   HeightmapGenerator.clearData(); // release the grid pinned by a previous editing session
   restartHistory();
-  select<SVGElement, unknown>("#viewbox").selectAll("#heights").remove();
-  select<SVGElement, unknown>("#viewbox")
-    .insert("g", () => Layers.get("heightmap").getEl())
-    .attr("id", "heights");
+  findEl("heights")?.remove();
+  Layers.get("landmass").getEl().after(createEl("g", "heights")); // the heightmap layer itself is off while its cells are edited
 
   if (!mode) showModeDialog(tool);
   else enterHeightmapEditMode(mode, tool);
@@ -417,7 +418,7 @@ function addToolbarListeners(): void {
   ensureEl("applyTemplate").addEventListener("click", openTemplateEditor);
   ensureEl("convertImage").addEventListener("click", openImageConverter);
   ensureEl("heightmapPreview").addEventListener("click", toggleHeightmapPreview);
-  ensureEl("heightmap3DView").addEventListener("click", () => void Controllers.View3d.open("3d"));
+  ensureEl("heightmap3DView").addEventListener("click", changeViewMode);
   ensureEl("finalizeHeightmap").addEventListener("click", finalizeHeightmap);
   ensureEl("saveHeightmapDraft").addEventListener("click", saveDraft);
   ensureEl("loadHeightmapDraft").addEventListener("click", () => {
@@ -457,7 +458,7 @@ function saveDraft(): void {
     heights: Uint8Array.from(grid.cells.h)
   });
   downloadFile(data, `${getFileName("Draft")}.heightmap`, "application/json");
-  tip("Heightmap draft is saved. Load it later via the Load Draft button to continue painting", true, "success", 6000);
+  toast("Heightmap draft is saved. Load it later via the Load Draft button to continue painting", "success");
 }
 
 function loadDraft(text: string): void {
@@ -465,7 +466,7 @@ function loadDraft(text: string): void {
   try {
     draft = parseHeightmapDraft(text);
   } catch (error) {
-    tip((error as Error).message, false, "error", 6000);
+    toast((error as Error).message, "error");
     return;
   }
 
@@ -492,7 +493,7 @@ function applyDraft(draft: HeightmapDraft): void {
   });
 
   if (newGrid.points.length !== draft.heights.length) {
-    tip("Heightmap draft does not match its grid and cannot be loaded", false, "error", 6000);
+    toast("Heightmap draft does not match its grid and cannot be loaded", "error");
     return;
   }
 
@@ -516,7 +517,7 @@ function applyDraft(draft: HeightmapDraft): void {
   fitMapToScreen();
   mockHeightmap();
   restartHistory();
-  tip("Heightmap draft is loaded", true, "success", 4000);
+  toast("Heightmap draft is loaded", "success");
 }
 
 function showModeDialog(tool?: string): void {
@@ -549,7 +550,7 @@ function enterHeightmapEditMode(mode: string, tool?: string): void {
 
   options.app.mode = "heightmap";
   Dialog.closeAll();
-  tip(t("Heightmap edit mode is active. Click on “Exit Customization” to finalize the heightmap"), true);
+  pinModeHint();
 
   ensureEl("options")
     .querySelectorAll<HTMLElement>(".tabcontent")
@@ -570,15 +571,14 @@ function enterHeightmapEditMode(mode: string, tool?: string): void {
     filterState.cellType = "land";
   } else if (mode === "risk") {
     riskBaseHeights = grid.cells.h.slice();
-    select<SVGElement, unknown>("#deftemp").selectAll("#land, #water").selectAll("path").remove();
+    select<SVGElement, unknown>("#deftemp").selectAll("#land, #water, #sea").selectAll("path").remove();
     select<SVGElement, unknown>("#deftemp").select("#featurePaths").selectAll("path").remove();
-    for (const [layer, selector, child] of [
+    for (const [layer, selector] of [
       ["coastline", "use"],
-      ["lakes", "path"],
-      ["ocean", "path", "oceanLayers"]
+      ["lakes", "path"]
     ] as const)
-      for (const el of Array.from(Layers.get(layer).find(document, child)?.querySelectorAll(selector) ?? []))
-        el.remove();
+      for (const el of Array.from(Layers.get(layer).find()?.querySelectorAll(selector) ?? [])) el.remove();
+    OceanCanvas.clear();
     filterState.cellType = "all";
   }
   const cellTypeFilterEl = findEl<HTMLSelectElement>("cellTypeFilter");
@@ -623,7 +623,7 @@ function enterHeightmapEditMode(mode: string, tool?: string): void {
   redrawDrainage();
 
   select<SVGElement, unknown>("#viewbox").on("touchmove mousemove", moveCursor);
-  select<SVGSVGElement, unknown>("#map").on("dblclick.zoom", null);
+  select("#map").on("dblclick.zoom", null);
 
   if (tool === "templateEditor") openTemplateEditor();
   else if (tool === "imageConverter") openImageConverter();
@@ -631,20 +631,19 @@ function enterHeightmapEditMode(mode: string, tool?: string): void {
 }
 
 function moveCursor(this: SVGElement, event: Event): void {
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   const cell = Grid.findCell(x, y);
   ensureEl("heightmapInfoX").innerHTML = String(rn(x));
   ensureEl("heightmapInfoY").innerHTML = String(rn(y));
   ensureEl("heightmapInfoCell").innerHTML = String(cell);
   ensureEl("heightmapInfoHeight").innerHTML = `${grid.cells.h[cell]} (${getFriendlyHeight(grid.cells.h[cell])})`;
-  if (ensureEl("tooltip").dataset.main) showMainTip();
 
   // move radius circle if drag mode is active (brushes panel may not be the open tool)
   const pressed = findEl("brushesButtons")?.querySelector<HTMLElement>("button.pressed");
   if (!pressed) return;
 
   if (pressed.id === "brushLine") {
-    select(Layers.get("debug").find()).select("line").attr("x2", x).attr("y2", y);
+    select(Layers.get("controls").find()).select("line").attr("x2", x).attr("y2", y);
     return;
   }
 
@@ -663,8 +662,8 @@ function getFriendlyHeight(h: number): string {
 
 // Exit customization mode
 async function finalizeHeightmap(): Promise<void> {
-  if (select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("*").size() < 200) {
-    tip(t("Insufficient land area. There should be at least 200 land cells!"), false, "error");
+  if (select("#heights").selectAll("*").size() < 200) {
+    toast(t("Insufficient land area. There should be at least 200 land cells!"), "error");
     return;
   }
 
@@ -682,8 +681,8 @@ async function finalizeHeightmap(): Promise<void> {
 
   Dialog.closeAll();
   applyDefaultViewboxEvents();
-  clearMainTip();
-  resetZoom();
+  StatusLine.unpin("heightmap");
+  Camera.reset();
 
   findEl("preview")?.remove();
   if (findEl("canvas3d")) {
@@ -703,11 +702,11 @@ async function finalizeHeightmap(): Promise<void> {
     // the editor is exited anyway, so the user isn't stuck in it; a Risk edit leaves the map as it was
     log.error(error);
     const failed = t("Failed to apply the edited heightmap: {{error}}", { error: (error as Error).message });
-    tip(mode === "risk" ? sentences(failed, t("The map is unchanged")) : failed, false, "error", 6000);
+    toast(mode === "risk" ? sentences(failed, t("The map is unchanged")) : failed, "error");
   }
   riskBaseHeights = null;
 
-  select<SVGElement, unknown>("#viewbox").selectAll("#heights").remove();
+  findEl("heights")?.remove();
   removeDrainage();
   Layers.draw("ocean", "landmass", "lakes", "coastline");
   Layers.set(storedLayers);
@@ -721,6 +720,7 @@ async function regenerateErasedData(): Promise<void> {
   pack.provinces = [];
   pack.religions = [];
   pack.relief = [];
+  pack.zones = [];
 
   const erosionAllowed = options.app.heightmapEditor.allowErosion;
   await ErasePipeline.run({ erosion: erosionAllowed });
@@ -740,11 +740,18 @@ function restoreRiskedData(): void {
   select(Layers.get("ice").find()).selectAll("*").remove();
 }
 
+/** The mode's hint, with the number of cells the last edit changed */
+function pinModeHint(changed?: number): void {
+  const hint = t("Heightmap edit mode is active. Click on “Exit Customization” to finalize the heightmap");
+  const count = changed === undefined ? [] : [t("Cells changed: {{cells}}", { cells: changed })];
+  StatusLine.pin("heightmap", sentences(hint, ...count));
+}
+
 // trigger heightmap redraw and history update if at least 1 cell is changed
 function updateHeightmap(): void {
   const prev = last(edits);
   const changed = grid.cells.h.reduce((s: number, h: number, i: number) => (h !== prev[i] ? s + 1 : s), 0);
-  tip(t("Cells changed: {{cells}}", { cells: changed }));
+  pinModeHint(changed);
   if (!changed) return;
 
   const cellTypeFilter = findEl<HTMLSelectElement>("cellTypeFilter")?.value ?? filterState.cellType;
@@ -773,8 +780,7 @@ function mockHeightmap(): void {
   const cellIds = Array.from(grid.cells.i);
   const data = options.app.heightmapEditor.renderOcean ? cellIds : cellIds.filter(i => grid.cells.h[i] >= 20);
 
-  select<SVGElement, unknown>("#viewbox")
-    .select("#heights")
+  select("#heights")
     .selectAll<SVGPolygonElement, number>("polygon")
     .data<number>(data)
     .join("polygon")
@@ -788,15 +794,14 @@ function mockHeightmapSelection(selection: number[]): void {
   const renderOcean = options.app.heightmapEditor.renderOcean;
 
   selection.forEach(i => {
-    let cell = select<SVGElement, unknown>("#viewbox").select("#heights").select<SVGPolygonElement>(`#cell${i}`);
+    let cell = select("#heights").select<SVGPolygonElement>(`#cell${i}`);
     if (!renderOcean && grid.cells.h[i] < 20) {
       cell.remove();
       return;
     }
 
     if (!cell.size()) {
-      cell = select<SVGElement, unknown>("#viewbox")
-        .select("#heights")
+      cell = select("#heights")
         .append("polygon")
         .attr("points", String(Grid.getPolygon(i)))
         .attr("id", `cell${i}`);
@@ -1084,9 +1089,9 @@ function exitBrushMode(): void {
   if (pressed) pressed.classList.remove("pressed");
 
   applyDefaultViewboxEvents();
-  select<SVGSVGElement, unknown>("#map").on("dblclick.zoom", null);
+  select("#map").on("dblclick.zoom", null);
   select<SVGElement, unknown>("#viewbox").on("touchmove mousemove", moveCursor);
-  select(Layers.get("debug").find()).selectAll("#brushCircle, .lineCircle").remove();
+  select(Layers.get("controls").find()).selectAll("#brushCircle, .lineCircle").remove();
   removeCircle();
   HeightmapMoveTool.stop();
 
@@ -1132,13 +1137,13 @@ function toggleBrushMode(event: Event): void {
 }
 
 function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   const toCell = Grid.findCell(x, y);
 
-  const lineCircle = select(Layers.get("debug").find()).selectAll(".lineCircle");
+  const lineCircle = select(Layers.get("controls").find()).selectAll(".lineCircle");
   if (!lineCircle.size()) {
     // first click: add 1st control point
-    select(Layers.get("debug").find())
+    select(Layers.get("controls").find())
       .append("line")
       .attr("id", "brushCircle")
       .attr("x1", x)
@@ -1146,7 +1151,7 @@ function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
       .attr("x2", x)
       .attr("y2", y);
 
-    select(Layers.get("debug").find())
+    select(Layers.get("controls").find())
       .append("circle")
       .attr("data-cell", toCell)
       .attr("class", "lineCircle")
@@ -1159,11 +1164,11 @@ function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
 
   // second click: execute operation and remove control points
   const fromCell = +lineCircle.attr("data-cell");
-  select(Layers.get("debug").find()).selectAll("*").remove();
+  select(Layers.get("controls").find()).selectAll("*").remove();
 
   const power = ensureEl<HTMLInputElement>("heightmapLinePower").valueAsNumber;
   if (power === 0) {
-    tip(t("Power should not be zero"), false, "error");
+    toast(t("Power should not be zero"), "error");
     return;
   }
 
@@ -1185,7 +1190,7 @@ function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
     if (changedHeights[i] === heights[i]) continue;
     if (cellTypeFilter === "land" && heights[i] < 20) continue;
     if (cellTypeFilter === "water" && heights[i] >= 20) continue;
-    heights[i] = changedHeights[i];
+    heights[i] = minmax(changedHeights[i], cellTypeFilter === "land" ? 20 : 0, cellTypeFilter === "water" ? 19 : 100);
     selection.push(i);
   }
 
@@ -1194,7 +1199,7 @@ function placeLinearFeature(this: SVGElement, event: MouseEvent): void {
 }
 
 function applyFillBrush(this: SVGElement, event: MouseEvent): void {
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   const start = Grid.findCell(x, y);
   const startHeight = grid.cells.h[start];
   const isWaterFill = startHeight < 20;
@@ -1202,21 +1207,21 @@ function applyFillBrush(this: SVGElement, event: MouseEvent): void {
 
   const cellTypeFilter = ensureEl<HTMLSelectElement>("cellTypeFilter").value;
   if (cellTypeFilter === "water") {
-    tip(t("Fill brush is not available with 'only water cells' filter"), false, "error");
+    toast(t("Fill brush is not available with 'only water cells' filter"), "error");
     return;
   }
   if (cellTypeFilter === "land" && isWaterFill) {
-    tip(t("Land filter is active, water areas cannot be filled"), false, "error");
+    toast(t("Land filter is active, water areas cannot be filled"), "error");
     return;
   }
 
   const { selection, reachedBorder } = collectFillSelection(start, isWaterFill, startHeight);
   if (selection.length < MIN_FILL_CELLS) {
-    tip(t("No enclosed area found to fill"), false, "error");
+    toast(t("No enclosed area found to fill"), "error");
     return;
   }
   if (isWaterFill && reachedBorder) {
-    tip(t("Selected water area is open to map border and is not enclosed"), false, "error");
+    toast(t("Selected water area is open to map border and is not enclosed"), "error");
     return;
   }
 
@@ -1306,7 +1311,7 @@ function applyConeToSelection(selection: number[], isWaterFill: boolean, targetH
 
 function dragBrush(this: SVGElement, event: D3DragEvent<SVGElement, unknown, unknown>): void {
   const r = ensureEl<HTMLInputElement>("heightmapBrushRadius").valueAsNumber;
-  const [startX, startY] = getPointer(event, this);
+  const [startX, startY] = getMapPoint(event);
   const start = Grid.findCell(startX, startY); // fixed once per drag: Align replicates this cell's height
 
   const applyAt = (x: number, y: number) => {
@@ -1325,7 +1330,7 @@ function dragBrush(this: SVGElement, event: D3DragEvent<SVGElement, unknown, unk
   stroke.moveTo(startX, startY); // so a plain click changes height
 
   event.on("drag", (dragEvent: D3DragEvent<SVGElement, unknown, unknown>) => {
-    const [x, y] = getPointer(dragEvent, this);
+    const [x, y] = getMapPoint(dragEvent);
     moveCircle(x, y, r);
     stroke.moveTo(x, y);
   });
@@ -1387,9 +1392,9 @@ function changeHeightForSelection(selection: number[], start: number): void {
 
 function cellTypeFilterChange(): void {
   const cellTypeFilter = ensureEl<HTMLSelectElement>("cellTypeFilter");
-  if (cellTypeFilter.value === "land" && ensureEl("heightmapEditMode").innerHTML === "keep") {
-    tip(t("You cannot change the coastline in 'Keep' edit mode"), false, "error");
-    cellTypeFilter.value = "all";
+  if (cellTypeFilter.value === "all" && ensureEl("heightmapEditMode").innerHTML === "keep") {
+    toast(t("You cannot change the coastline in 'Keep' edit mode"), "error");
+    cellTypeFilter.value = "land";
   }
   filterState.cellType = cellTypeFilter.value as typeof filterState.cellType;
   dialogState.set(dialogId, "filters", filterState);
@@ -1415,11 +1420,11 @@ function rescaleWithCondition(): void {
   const operator = ensureEl<HTMLSelectElement>("conditionSign").value;
   const operand = ensureEl<HTMLInputElement>("rescaleModifier").valueAsNumber;
   if (Number.isNaN(operand)) {
-    tip(t("Operand should be a number"), false, "error");
+    toast(t("Operand should be a number"), "error");
     return;
   }
   if ((operator === "add" || operator === "subtract") && !Number.isInteger(operand)) {
-    tip(t("Operand should be an integer"), false, "error");
+    toast(t("Operand should be an integer"), "error");
     return;
   }
 
@@ -1455,21 +1460,21 @@ function disruptAllHeights(): void {
 function startFromScratch(): void {
   const cellTypeFilter = ensureEl<HTMLSelectElement>("cellTypeFilter").value;
   if (cellTypeFilter === "land") {
-    tip(t("Not allowed when 'only land cells' filter is set"), false, "error");
+    toast(t("Not allowed when 'only land cells' filter is set"), "error");
     return;
   }
   if (cellTypeFilter === "water") {
-    tip(t("Not allowed when 'only water cells' filter is set"), false, "error");
+    toast(t("Not allowed when 'only water cells' filter is set"), "error");
     return;
   }
   const someHeights = grid.cells.h.some((h: number) => h);
   if (!someHeights) {
-    tip(t("Heightmap is already cleared, please do not click twice if not required"), false, "error");
+    toast(t("Heightmap is already cleared, please do not click twice if not required"), "error");
     return;
   }
 
   grid.cells.h = new Uint8Array(grid.cells.i.length);
-  select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("*").remove();
+  select("#heights").selectAll("*").remove();
   updateHistory();
 }
 
@@ -1702,7 +1707,7 @@ function changeTemplate(template: string): void {
 
   const steps = templateString.split("\n");
   if (!steps.length) {
-    tip(t("Heightmap template: no steps defined"), false, "error");
+    toast(t("Heightmap template: no steps defined"), "error");
     return;
   }
 
@@ -1790,7 +1795,7 @@ function pickTemplateFile(): void {
 function uploadTemplate(dataLoaded: string): void {
   const steps = dataLoaded.split(/\r?\n/).filter(Boolean);
   if (!steps.length) {
-    tip(t("Cannot parse the template, please check the file"), false, "error");
+    toast(t("Cannot parse the template, please check the file"), "error");
     return;
   }
   ensureEl("templateBody").innerHTML = "";
@@ -1833,15 +1838,16 @@ function openImageConverter(): void {
   canvas.width = options.map.graph.width;
   canvas.height = options.map.graph.height;
   document.body.insertBefore(canvas, ensureEl("optionsContainer"));
+  stopTracing = Camera.onMove(drawTracedImage);
 
   setOverlayOpacity(0);
   lockEditTools(true);
-  clearMainTip();
-  tip(t("Image Converter is opened. Upload image and assign height value for each color"), false, "warn"); // main tip
+  StatusLine.unpin("heightmap");
+  toast(t("Image Converter is opened. Upload image and assign height value for each color"), "warn"); // main tip
 
   // remove all heights
   grid.cells.h = new Uint8Array(grid.cells.i.length);
-  select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("*").remove();
+  select("#heights").selectAll("*").remove();
   updateHistory();
 }
 
@@ -1883,9 +1889,9 @@ function loadImage(this: HTMLInputElement): void {
     placed.style.display = "none";
     if (current) current.replaceWith(placed);
     else document.body.appendChild(placed);
-    redrawTracedImage();
+    drawTracedImage();
     heightsFromImage(+ensureEl<HTMLInputElement>("convertColors").value);
-    resetZoom();
+    Camera.reset();
   };
 
   reader.onloadend = () => {
@@ -1907,15 +1913,14 @@ function heightsFromImage(count: number): void {
   const data = q.reduce(sampleCanvas);
   const pallete = q.palette(true);
 
-  select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("*").remove();
+  select("#heights").selectAll("*").remove();
   select("#imageConverter").selectAll("div.color-div").remove();
   ensureEl("colorsSelect").style.display = "block";
   ensureEl("colorsUnassigned").style.display = "block";
   ensureEl("colorsAssigned").style.display = "none";
   sampleCanvas.remove(); // no need to keep
 
-  select<SVGElement, unknown>("#viewbox")
-    .select("#heights")
+  select("#heights")
     .selectAll<SVGPolygonElement, number>("polygon")
     .data<number>(Array.from(grid.cells.i))
     .join("polygon")
@@ -1945,7 +1950,7 @@ function mapClicked(this: SVGElement): void {
 }
 
 function colorClicked(this: HTMLElement): void {
-  select<SVGElement, unknown>("#viewbox").select("#heights").selectAll(".selectedCell").attr("class", null);
+  select("#heights").selectAll(".selectedCell").attr("class", null);
   const unselect = this.classList.contains("selectedColor");
 
   const selectedColor = ensureEl("imageConverter").querySelector("div.selectedColor");
@@ -1965,14 +1970,8 @@ function colorClicked(this: HTMLElement): void {
   }
 
   const clr = this.getAttribute("data-color");
-  select<SVGElement, unknown>("#viewbox")
-    .select("#heights")
-    .selectAll("polygon.selectedCell")
-    .classed("selectedCell", false);
-  select<SVGElement, unknown>("#viewbox")
-    .select("#heights")
-    .selectAll(`polygon[fill='${clr}']`)
-    .classed("selectedCell", true);
+  select("#heights").selectAll("polygon.selectedCell").classed("selectedCell", false);
+  select("#heights").selectAll(`polygon[fill='${clr}']`).classed("selectedCell", true);
 }
 
 function assignHeight(this: HTMLElement): void {
@@ -1983,8 +1982,7 @@ function assignHeight(this: HTMLElement): void {
   selectedColor.setAttribute("data-color", rgb);
   selectedColor.setAttribute("data-height", String(height));
 
-  select<SVGElement, unknown>("#viewbox")
-    .select("#heights")
+  select("#heights")
     .selectAll<SVGElement, unknown>(".selectedCell")
     .each(function () {
       this.setAttribute("fill", rgb);
@@ -2008,7 +2006,7 @@ function autoAssing(type: string): void {
     heightsFromImage(+ensureEl<HTMLInputElement>("convertColors").value);
     unassigned = colorsUnassignedContainer.querySelectorAll<HTMLElement>("div");
     if (!unassigned.length) {
-      tip(t("No unassigned colors. Please load an image and click the button again"), false, "error");
+      toast(t("No unassigned colors. Please load an image and click the button again"), "error");
       return;
     }
   }
@@ -2042,11 +2040,7 @@ function autoAssing(type: string): void {
     const clr = el.dataset.color!;
     const height = type === "hue" ? getHeightByHue(clr) : type === "lum" ? getHeightByLum(clr) : getHeightByScheme(clr);
     const colorTo = heightColor(1 - (height < 20 ? (height - 5) / 100 : height / 100));
-    select<SVGElement, unknown>("#viewbox")
-      .select("#heights")
-      .selectAll(`polygon[fill='${clr}']`)
-      .attr("fill", colorTo)
-      .attr("data-height", height);
+    select("#heights").selectAll(`polygon[fill='${clr}']`).attr("fill", colorTo).attr("data-height", height);
 
     if (assinged[height]) {
       el.remove();
@@ -2090,17 +2084,28 @@ function setOverlayOpacity(v: number): void {
   ensureEl<HTMLInputElement>("convertOverlay").value = ensureEl<HTMLInputElement>("convertOverlayNumber").value =
     String(v);
   ensureEl("canvas").style.opacity = String(v);
-  redrawTracedImage();
+  drawTracedImage();
+}
+
+/** Show the image where the map is */
+function drawTracedImage(): void {
+  const canvas = ensureEl<HTMLCanvasElement>("canvas");
+  const image = findEl<HTMLCanvasElement>("imageToConvert");
+  const context = canvas.getContext("2d");
+  if (!image || !context || canvas.style.opacity === "0") return;
+
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.setTransform(viewport.scale, 0, 0, viewport.scale, viewport.x, viewport.y);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
 }
 
 function applyConversion(): void {
   if (ensureEl("colorsAssignedContainer").childElementCount < 3) {
-    tip(t("Please assign colors to heights first"), false, "error");
+    toast(t("Please assign colors to heights first"), "error");
     return;
   }
 
-  select<SVGElement, unknown>("#viewbox")
-    .select("#heights")
+  select("#heights")
     .selectAll<SVGElement, unknown>("polygon")
     .each(function () {
       const height = +(this.dataset.height ?? "0") || 0;
@@ -2108,18 +2113,19 @@ function applyConversion(): void {
       grid.cells.h[i] = height;
     });
 
-  select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("polygon").remove();
+  select("#heights").selectAll("polygon").remove();
   updateHeightmap();
   restoreImageConverterState();
 }
 
 function cancelConversion(): void {
   restoreImageConverterState();
-  select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("polygon").remove();
+  select("#heights").selectAll("polygon").remove();
   restoreHistory(edits.n - 1);
 }
 
 function restoreImageConverterState(): void {
+  stopTracing?.();
   findEl("canvas")?.remove();
   findEl("imageToConvert")?.remove();
   lockEditTools(false);
@@ -2129,7 +2135,7 @@ function restoreImageConverterState(): void {
   ensureEl("colorsUnassigned").style.display = "none";
   ensureEl("colorsSelectValue").innerHTML = ensureEl("colorsSelectFriendly").innerHTML = "0";
   select<SVGElement, unknown>("#viewbox").style("cursor", "default").on(".drag", null);
-  tip(t("Heightmap edit mode is active. Click on “Exit Customization” to finalize the heightmap"), true);
+  pinModeHint();
   Dialog.destroy("imageConverter");
   openBrushesPanel();
 }
@@ -2153,7 +2159,7 @@ function closeImageConverter(): boolean {
         label: t("Close"),
         onClick: () => {
           restoreImageConverterState();
-          select<SVGElement, unknown>("#viewbox").select("#heights").selectAll("polygon").remove();
+          select("#heights").selectAll("polygon").remove();
           restoreHistory(edits.n - 1);
         }
       }
@@ -2176,7 +2182,7 @@ function toggleHeightmapPreview(): void {
   const raster = Grid.getRaster();
   preview.width = raster.width;
   preview.height = raster.height;
-  preview.addEventListener("mouseover", () => tip(t("Heightmap preview. Click to download a screen-sized image")));
+  preview.dataset.tip = t("Heightmap preview. Click to download a screen-sized image");
   preview.addEventListener("click", downloadPreview);
   drawHeightmapPreview();
 }

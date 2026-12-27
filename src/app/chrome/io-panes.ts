@@ -1,11 +1,12 @@
 // The Save, Export and Load dialogs behind the sticked menu, plus the tile-export screen; this module owns their markup
 import { select } from "d3";
+import { Controllers } from "@/controllers";
 import { Options } from "@/model/options/options-model";
 import { Layers } from "@/renderers/layers";
 import { Services } from "@/services";
 import { Dialog } from "@/ui/dialog/dialog";
 import { checkbox } from "@/ui/elements/checkbox";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { link } from "@/utils/common-utils";
 import { createFileInput } from "@/utils/file-utils";
 import { sentences, t } from "@/utils/i18n";
@@ -90,6 +91,9 @@ const TEMPLATE = /* html */ `
       ${t("PNG / JPEG scale")}:
       <input id="pngResolutionInput" data-stored="pngResolution" type="range" min="1" max="8" value="1" style="width: 10em" />
       <input id="pngResolutionOutput" data-stored="pngResolution" type="number" min="1" max="8" value="1" />
+    </div>
+    <div>
+      <button data-action="atlasPage" data-tip="${t("Print or download a page on a state, a province or a burg, or on all of them")}">${t("Export Atlas page")}</button>
     </div>
     <p>${t("Generator uses pop-up window to download files. Please ensure your browser does not block popups.")}</p>
     <div style="margin: 1em 0 0.3em; font-weight: bold">${t("Export to GeoJSON")}</div>
@@ -216,6 +220,7 @@ const ACTIONS: Record<string, (event: MouseEvent) => void> = {
   png: () => Services.ExportMap.exportToPng(),
   jpeg: () => Services.ExportMap.exportToJpeg(),
   tiles: () => openExportToPngTiles(),
+  atlasPage: () => Controllers.AtlasExporter.open(),
   geojsonCells: () => Services.ExportMap.saveGeoJsonCells(),
   geojsonRoutes: () => Services.ExportMap.saveGeoJsonRoutes(),
   geojsonRivers: () => Services.ExportMap.saveGeoJsonRivers(),
@@ -359,7 +364,7 @@ async function connectToDropbox(): Promise<void> {
 
 function copyLinkToClipboard(): void {
   const link = ensureEl("sharableLink").getAttribute("href") ?? "";
-  navigator.clipboard.writeText(link).then(() => tip(t("Link is copied to the clipboard"), true, "success", 8000));
+  navigator.clipboard.writeText(link).then(() => toast(t("Link is copied to the clipboard"), "success"));
 }
 
 const URL_PATTERN = /(ftp|http|https):\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-/]))?/;
@@ -377,7 +382,7 @@ function loadURL(): void {
         onClick: () => {
           const value = ensureEl<HTMLInputElement>("mapURL").value;
           if (!URL_PATTERN.test(value)) {
-            tip(t("Please provide a valid URL"), false, "error");
+            toast(t("Please provide a valid URL"), "error");
             return false;
           }
           void Services.Load.loadMapFromURL(value);
@@ -410,7 +415,7 @@ function openExportToPngTiles(): void {
     ],
     onClose: () => {
       for (const input of inputs) input.removeEventListener("input", onTileInput);
-      select(Layers.get("debug").find()).selectAll("*").remove();
+      select(Layers.get("controls").find()).selectAll("*").remove();
     },
     persistent: true
   });
@@ -472,7 +477,7 @@ function updateTilesOptions(): void {
     }
   }
 
-  select(Layers.get("debug").find()).html(/* html */ `<g fill="none" stroke="#000">${rects.join("")}</g>
+  select(Layers.get("controls").find()).html(/* html */ `<g fill="none" stroke="#000">${rects.join("")}</g>
     <g fill="#000" stroke="none" text-anchor="middle" dominant-baseline="central" font-size="18px">${labels.join("")}</g>`);
 }
 
@@ -512,7 +517,7 @@ function initialize(): void {
 
   ensureEl("showLabels").addEventListener("change", function (this: HTMLInputElement) {
     Options.set(o => (o.app.labels.showAll = this.checked));
-    Layers.draw("labels");
+    Layers.draw("burgIcons", "labels");
   });
 
   ensureEl("saveViewOnly").addEventListener("change", syncViewOnlyCopy);

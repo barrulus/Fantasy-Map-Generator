@@ -2,10 +2,10 @@ import { DEFAULT_JOURNEY_TYPE } from "@/data/journey-lore";
 import type { Route } from "@/model/economy/routes-generator";
 import { Routes } from "@/model/economy/routes-generator";
 import { Rivers } from "@/model/physical/river-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { generateStoryJourney } from "@/model/story/journeys/journey-story";
 import { MAX_HOURS_PER_DAY, type TransportDomain, Transports } from "@/model/story/journeys/transports-generator";
 import { getDistanceUnit, getDistanceUnitRatio } from "@/model/units";
+import type { Burg } from "@/types/burg";
 import type { Journey, JourneyPoint, JourneySegment } from "@/types/journey";
 import { getCardinalColor, requireColor } from "@/utils/color-utils";
 import { FlatQueue } from "@/utils/flat-queue";
@@ -633,8 +633,9 @@ class JourneysModule {
       };
     }
 
+    const impassable = Routes.getImpassableCells();
     if (!avoidRoads) {
-      const chain = this.findRouteChain(from, to, cellId => isLand(cellId, pack));
+      const chain = this.findRouteChain(from, to, cellId => isLand(cellId, pack) && !impassable[cellId]);
       if (chain) {
         const points = this.collectRoutePoints(chain);
         if (this.isValidPath(points, "land")) return this.toResult(points);
@@ -642,7 +643,7 @@ class JourneysModule {
     }
 
     const pathCells = this.findPathAStar(from, to, (a, b) => {
-      if (!isLand(b, pack) && b !== to && b !== from) return Infinity;
+      if ((!isLand(b, pack) || impassable[b]) && b !== to && b !== from) return Infinity;
       const cost = this.getDistance(this.getPoint(a), this.getPoint(b)) * this.getTerrainCost(b);
       if (!this.hasRoute(b)) return cost;
       return cost * (avoidRoads ? OFF_ROAD_PENALTY : ON_ROAD_DISCOUNT);
@@ -816,8 +817,8 @@ class JourneysModule {
   }
 
   private getTerrainCost(cellId: number): number {
-    const { cells, biomes } = pack;
-    const biomeCost = biomes?.[cells.biome?.[cellId] ?? 0]?.cost ?? BASELINE_BIOME_COST;
+    const { cells } = pack;
+    const biomeCost = options.map.biomes[cells.biome?.[cellId] ?? 0]?.cost ?? BASELINE_BIOME_COST;
     const biomeModifier = Math.max(biomeCost / BASELINE_BIOME_COST, 1); // [1, 100] by default
     const heightModifier = 1 + Math.max(cells.h[cellId] - HEIGHT_COST_THRESHOLD, 0) / HEIGHT_COST_THRESHOLD; // [1, 4]
     return biomeModifier * heightModifier;

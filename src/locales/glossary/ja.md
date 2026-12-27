@@ -72,6 +72,7 @@ Terms every `ja.json` string uses the same way. Rules for all catalogs are in
 | deity / believers             | 神格 / 信者               |                                                   |
 | folk / organized religion     | 民間信仰 / 組織宗教       |                                                   |
 | cult / heresy                 | カルト / 異端             |                                                   |
+| frame / band / trim (map border) | 枠 / 帯 / 縁飾り | |
 
 ## Politics, military, economy
 
@@ -141,3 +142,15 @@ Terms every `ja.json` string uses the same way. Rules for all catalogs are in
 | Azgaar Assistant               | アズガル・アシスタント                  |
 | chat / provider / API key      | チャット / プロバイダー / APIキー       |
 | view-only                      | 閲覧専用                               |
+
+## Climate
+
+| English          | Translation |
+| ---------------- | ----------- |
+| Climate Editor   | 気候エディター     |
+| World Editor     | 世界エディター     |
+| prevailing winds | 卓越風         |
+| monsoon          | モンスーン       |
+| gyre             | 環流          |
+| anomaly          | 気候異常        |
+| wind force       | 風力          |

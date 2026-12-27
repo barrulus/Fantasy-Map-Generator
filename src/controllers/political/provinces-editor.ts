@@ -3,7 +3,6 @@ import { color as d3Color, easeSinIn, interpolate, select, stratify, transition,
 import { Controllers } from "@/controllers";
 import { Accounts } from "@/model/economy/accounts";
 import { Corruption } from "@/model/economy/corruption";
-import type { Burg } from "@/model/political/burgs-generator";
 import type { Province } from "@/model/political/provinces-generator";
 import { Provinces } from "@/model/political/provinces-generator";
 import { Stability } from "@/model/political/stability";
@@ -18,6 +17,7 @@ import { Layers } from "@/renderers/layers";
 import { fog, unfog } from "@/renderers/overlays/fogging";
 import { Csv } from "@/services/io/csv";
 import { speak } from "@/services/speech";
+import type { Burg } from "@/types/burg";
 import { developmentTip } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
 import { closeEntityDialogs, nameEditButton, noteIcon, speakButton } from "@/ui/dialog/dialog-helpers";
@@ -42,15 +42,17 @@ import {
 import { checkbox } from "@/ui/elements/checkbox";
 import type { FillBoxElement } from "@/ui/elements/fill-box";
 import { createAnnexMode } from "@/ui/map/annex-mode";
+import { Camera } from "@/ui/map/camera";
 import { highlightElement, highlightOutline } from "@/ui/map/highlight";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { zoomTo } from "@/ui/map/zoom";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { groupByValue, unique } from "@/utils/array-utils";
 import { getRandomColor } from "@/utils/color-utils";
 import { isLand } from "@/utils/height-utils";
 import { sentences, t } from "@/utils/i18n";
-import { applyOption, ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { applyOption, ensureEl, findEl } from "@/utils/node-utils";
 import { rn, si } from "@/utils/number-utils";
 import { errorText } from "@/utils/string-utils";
 
@@ -200,6 +202,7 @@ const columns: EditorColumn<Province>[] = [
     sortType: "alpha"
   },
   { key: "note", width: "1.1em" },
+  { key: "atlas", width: "1.1em" },
   { key: "independence", width: "1.1em" },
   { key: "locate", width: "1.1em" },
   { key: "focus", width: "1.1em" },
@@ -226,7 +229,8 @@ function open(): void {
     title: t("Provinces Editor"),
     width: "fit-content",
     onClose: closeProvincesEditor,
-    position
+    position,
+    onRefresh: refreshProvincesEditor
   });
 }
 
@@ -367,6 +371,7 @@ function renderDialog(): void {
     else if (cl.contains("icon-target"))
       highlightElement(select(Layers.get("provinces").find()).select(`#province${p}`).node() as Element, 8);
     else if (cl.contains("icon-pin")) toggleFog(p, cl);
+    else if (el.dataset.col === "atlas") void Controllers.AtlasExporter.open("province", p);
     else if (cl.contains("icon-book")) void Controllers.NotesEditor.open({ type: "province", id: p });
     else if (cl.contains("icon-trash-empty")) removeProvince(p);
     else if (cl.contains("icon-lock") || cl.contains("icon-lock-open")) updateLockStatus(p, cl);
@@ -523,6 +528,7 @@ function renderProvincesPage(view: TableView<Province>): void {
         />
       </div>
       ${noteIcon(t("Edit free text notes (legend)"))}
+      <span data-col="atlas" data-tip="${t("Export Atlas page")}" class="icon-print pointer"></span>
       <span data-col="independence" data-tip="${t("Declare province independence (turn non-capital province with burgs into a new state)")}" class="icon-flag-empty ${separable ? "" : "placeholder"}"></span>
       <span data-col="locate" data-tip="${t("Locate on map")}" class="icon-target"></span>
       <span data-col="focus" data-tip="${t("Toggle province focus")}" class="icon-pin ${focused ? "" : " inactive"}"></span>
@@ -599,7 +605,7 @@ function provinceHighlightOff(event?: Event): void {
   }
 
   if (!Layers.isOn("provinces") || !province) {
-    select(Layers.get("debug").find()).selectAll(".highlight").remove();
+    select(Layers.get("controls").find()).selectAll(".highlight").remove();
     return;
   }
   select(Layers.get("provinces").find())
@@ -607,7 +613,7 @@ function provinceHighlightOff(event?: Event): void {
     .transition()
     .attr("stroke-width", null)
     .attr("stroke", null);
-  select(Layers.get("debug").find()).selectAll(".highlight").remove();
+  select(Layers.get("controls").find()).selectAll(".highlight").remove();
 }
 
 function changeFill(fillBox: FillBoxElement): void {
@@ -626,7 +632,7 @@ function changeFill(fillBox: FillBoxElement): void {
 function capitalZoomIn(p: number): void {
   const capital = pack.provinces[p].burg;
   const { x, y } = pack.burgs[capital];
-  zoomTo(x, y, 8, 2000);
+  Camera.zoomTo(x, y, 8, 2000);
 }
 
 function triggerIndependencePromps(p: number): void {
@@ -650,7 +656,7 @@ function declareProvinceIndependence(provinceId: number): [number, number] | und
     removeEmblem("province", provinceId);
     return [oldStateId, newStateId];
   } catch (error) {
-    tip(errorText(error), false, "error");
+    toast(errorText(error), "error");
   }
 }
 
@@ -664,14 +670,14 @@ function updateStatesPostRelease(oldStates: number[], newStates: number[]): void
 
   unfog();
   Dialog.closeAll();
-  void Controllers.StatesEditor.open();
+  void Controllers.StatesOverview.open();
 }
 
 function changePopulation(province: number): void {
   const p = pack.provinces[province];
   const cells = pack.cells.i.filter(i => pack.cells.province[i] === province);
   if (!cells.length) {
-    tip(t("No cells, cannot change population"), false, "error");
+    toast(t("No cells, cannot change population"), "error");
     return;
   }
   const rural = rn(p.rural! * options.map.units.population.scale);
@@ -713,7 +719,7 @@ function changePopulation(province: number): void {
     try {
       Provinces.setPopulation(province, +ruralPop.value || 0, +urbanPop.value || 0);
     } catch (error) {
-      tip(errorText(error), false, "error");
+      toast(errorText(error), "error");
       return;
     }
     Layers.draw("population");
@@ -1153,11 +1159,7 @@ function openPaintEditor(): void {
       if (!isLand(cell, pack) || !pack.cells.state[cell]) return false;
       if (pack.cells.state[cell] !== pack.provinces[nextProvince].state) return false;
       if (!currentProvince || cell !== pack.provinces[currentProvince].center) return true;
-      tip(
-        t("Province center cannot be assigned to a different region. Please remove the province first"),
-        false,
-        "error"
-      );
+      toast(t("Province center cannot be assigned to a different region. Please remove the province first"), "error");
       return false;
     },
     dontOverrideControl: true,
@@ -1182,7 +1184,7 @@ function enterAddProvinceMode(this: HTMLElement): void {
 
   options.app.mode = "addProvince";
   this.classList.add("pressed");
-  tip(t("Click on the map to place a new province center"), true);
+  StatusLine.pin("provinceAdd", t("Click on the map to place a new province center"));
   select<SVGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", addProvince);
   ensureEl("provincesBodySection")
     .querySelectorAll<HTMLElement>("div > input, select, span, svg")
@@ -1192,12 +1194,12 @@ function enterAddProvinceMode(this: HTMLElement): void {
 }
 
 function addProvince(this: SVGElement, event: MouseEvent): void {
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   let province: number;
   try {
     province = Provinces.add(x, y);
   } catch (error) {
-    tip(errorText(error), false, "error");
+    toast(errorText(error), "error");
     return;
   }
   if (event.shiftKey === false) exitAddProvinceMode();
@@ -1215,7 +1217,7 @@ function addProvince(this: SVGElement, event: MouseEvent): void {
 function exitAddProvinceMode(): void {
   options.app.mode = null;
   applyDefaultViewboxEvents();
-  clearMainTip();
+  StatusLine.unpin("provinceAdd");
   ensureEl("provincesBodySection")
     .querySelectorAll<HTMLElement>("div > input, select, span, svg")
     .forEach(e => {
@@ -1350,7 +1352,7 @@ function openProvinceMergeDialog(): void {
           const formData = new FormData(ensureEl<HTMLFormElement>("mergeProvincesForm"));
           const primaryProvinceId = Number(formData.get("rulingProvince"));
           if (!primaryProvinceId) {
-            tip(t("Please select a province to merge into"), false, "error");
+            toast(t("Please select a province to merge into"), "error");
             return false;
           }
 
@@ -1359,7 +1361,7 @@ function openProvinceMergeDialog(): void {
             .map(Number)
             .filter(provinceId => provinceId !== primaryProvinceId);
           if (!provincesToMergeIds.length) {
-            tip(t("Please select several provinces to merge"), false, "error");
+            toast(t("Please select several provinces to merge"), "error");
             return false;
           }
 
@@ -1457,7 +1459,7 @@ function mergeProvinces(ids: number[], primary: number): void {
 
   Layers.draw("provinces", "borders", "labels");
   unfog();
-  select(Layers.get("debug").find()).selectAll(".highlight").remove();
+  select(Layers.get("controls").find()).selectAll(".highlight").remove();
   refreshProvincesEditor();
 }
 

@@ -130,7 +130,8 @@ function open(): void {
     title: t("Geographical Features Overview"),
     width: "fit-content",
     position,
-    onClose: closeFeaturesOverview
+    onClose: closeFeaturesOverview,
+    onRefresh: refreshOverview
   });
 }
 
@@ -366,7 +367,7 @@ function featureHighlightOn(row: HTMLElement): void {
 }
 
 function featureHighlightOff(): void {
-  select(Layers.get("debug").find())
+  select(Layers.get("controls").find())
     .selectAll<SVGPathElement, unknown>(".highlight")
     .transition()
     .duration(1000)

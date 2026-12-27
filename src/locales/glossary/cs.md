@@ -64,6 +64,7 @@ Terms every `cs.json` string uses the same way. Rules for all catalogs are in
 | neutral lands                   | neutrální území                         |                                                   |
 | expansionism                    | expanzionismus                          |                                                   |
 | deity / believers               | božstvo / vyznavači                     |                                                   |
+| frame / band / trim (map border) | Rám / Pás / Lem | |
 
 ## Politics, military, economy
 
@@ -117,3 +118,15 @@ Terms every `cs.json` string uses the same way. Rules for all catalogs are in
 | Azgaar Assistant                 | Azgaarův asistent                        |
 | provider / API key               | poskytovatel / klíč API                  |
 | view-only                        | jen k prohlížení                         |
+
+## Climate
+
+| English          | Translation        |
+| ---------------- | ------------------ |
+| Climate Editor   | Editor klimatu     |
+| World Editor     | Editor světa       |
+| prevailing winds | Převládající větry |
+| monsoon          | Monzun             |
+| gyre             | Oceánský vír       |
+| anomaly          | Anomálie           |
+| wind force       | Síla větru         |

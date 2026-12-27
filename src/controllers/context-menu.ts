@@ -3,11 +3,12 @@ import { Pack } from "@/model/graph/pack-generator";
 import { type EntityRef, MapEntities } from "@/model/map-entities";
 import { Layers } from "@/renderers/layers";
 import * as Connection from "@/services/assistant/provider/connection";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { resolveTarget } from "@/ui/map/map-targets";
 import { openEntity, revealEntity } from "@/ui/map/reveal";
 import { openEditor } from "@/ui/map/viewbox-events";
 import { t } from "@/utils/i18n";
-import { findEl, getPointer } from "@/utils/node-utils";
+import { findEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 import { escapeHtml } from "@/utils/string-utils";
 
@@ -28,10 +29,9 @@ class ContextMenuController {
 
   open(event: MouseEvent): void {
     this.close();
-    const viewbox = findEl("viewbox");
-    if (!viewbox || !pack.cells?.p) return;
+    if (!pack.cells?.p) return;
 
-    const [x, y] = getPointer(event, viewbox);
+    const [x, y] = getMapPoint(event);
     const cell = Pack.findCell(x, y);
     if (cell === undefined) return;
 
@@ -57,6 +57,7 @@ class ContextMenuController {
       const key = MapEntities.key(ref);
       if (!rows.has(key) && MapEntities.get(ref)) rows.set(key, { ref, element });
     };
+    Layers.standIn(this.point);
     for (const element of document.elementsFromPoint(clientX, clientY)) {
       const ref = resolveTarget(element);
       if (ref) add(ref, element);
@@ -82,6 +83,11 @@ class ContextMenuController {
         <span class="${icon}"></span><span class="name">${escapeHtml(name || kind)}</span>${name ? `<span class="kind">${escapeHtml(kind)}</span>` : ""}
       </button>`;
     });
+    const regiment = this.rows.find(({ ref }) => ref.type === "regiment")?.ref;
+    if (regiment && MapEntities.get(regiment) && !options.app.mode)
+      rows.push(/* html */ `<button type="button" role="menuitem" data-action="attack">
+        <span class="icon-button-melee"></span><span class="name">${t("Attack foreign regiment")}</span>
+      </button>`);
     if (Connection.isConnected())
       rows.push(/* html */ `<button type="button" role="menuitem" data-action="ask">
         <span class="icon-help"></span><span class="name">${t("What's there?")}</span>
@@ -128,7 +134,7 @@ class ContextMenuController {
           opacity: 0.55;
         }
 
-        #contextMenu button[data-action="ask"] {
+        #contextMenu button[data-index] + button[data-action] {
           margin-top: 0.25em;
           border-top: 1px solid color-mix(in srgb, var(--bg-main) 22%, transparent);
         }
@@ -223,11 +229,23 @@ class ContextMenuController {
       this.ask();
       return;
     }
+    if (button.dataset.action === "attack") {
+      this.attack();
+      return;
+    }
 
     const row = this.rowOf(button);
     this.close();
+    Layers.standIn(this.point); // the pointer may have been elsewhere on its way to the row
     if (!row || (row.element && openEditor(row.element))) return;
     if (!openEntity(row.ref)) revealEntity(row.ref);
+  }
+
+  /** Pick the regiment and wait for a click on the one it is to attack */
+  private attack(): void {
+    const regiment = this.rows.find(({ ref }) => ref.type === "regiment")?.ref;
+    this.close();
+    if (regiment) Controllers.RegimentEditor.attack(`#${MapEntities.getElementId(regiment)}`);
   }
 
   private ask(): void {

@@ -1,5 +1,5 @@
 import type { Route } from "@/model/economy/routes-generator";
-import type { Burg } from "@/model/political/burgs-generator";
+import type { Burg } from "@/types/burg";
 // Air routes are direct point-to-point lines between sky ports (flying ignores
 // terrain). Edges are an Urquhart graph over sky-port positions, computed by the
 // caller so this stays a pure, testable transform. `i` is assigned later in

@@ -55,6 +55,7 @@ Terms every `sv.json` string uses the same way. Rules for all catalogs are in
 | note / legend                   | anteckning / teckenförklaring    |                                               |
 | submap                          | delkarta                         |                                               |
 | neutrals / wildlands            | not translated                   | map content                                   |
+| frame / band / trim (map border) | Ram / Band / Kantlist | |
 
 ## Politics, military, economy
 
@@ -115,3 +116,15 @@ Terms every `sv.json` string uses the same way. Rules for all catalogs are in
 | guest / member / key            | gäst / medlem / nyckel           |
 | provider                        | leverantör                       |
 | view-only                       | endast visning                   |
+
+## Climate
+
+| English          | Translation         |
+| ---------------- | ------------------- |
+| Climate Editor   | Klimatredigerare    |
+| World Editor     | Världsredigerare    |
+| prevailing winds | Förhärskande vindar |
+| monsoon          | Monsun              |
+| gyre             | Havsvirvel          |
+| anomaly          | Anomali             |
+| wind force       | Vindstyrka          |

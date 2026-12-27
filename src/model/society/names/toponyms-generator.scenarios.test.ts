@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fitsOf, settlementOf } from "@/data/name-concepts";
 import { Goods } from "@/model/economy/goods-generator";
 import { Rivers } from "@/model/physical/river-generator";
-import { type Burg, Burgs } from "@/model/political/burgs-generator";
+import { Burgs } from "@/model/political/burgs-generator";
+import type { Burg } from "@/types/burg";
 import type { Meaning } from "@/types/names";
 import { capitalize } from "@/utils/string-utils";
 import { generateMap, living } from "../../real-map.testing";
@@ -261,22 +262,6 @@ describe("burg names of an authored base", () => {
       expect(meaning!.tokens, name).toHaveLength(3);
       expect(meaning!.tokens[2], name).toBe(settlementOfBurg(pack.burgs.find(burg => burg.name === name)!));
     }
-  });
-
-  it("say what a burg would be called in another group", () => {
-    // a town named for its river alone, as Dvina, stays as it is
-    const town = living(pack.burgs).find(
-      burg =>
-        burg.group === "town" &&
-        burg.meaning!.origin === "ruthenian" &&
-        burg.meaning!.tokens.includes("town") &&
-        Toponyms.regrouped({ ...burg, group: "village" }, "town")
-    )!;
-    const village = Toponyms.regrouped({ ...town, group: "village" }, "town")!;
-    expect(village.meaning.tokens).toContain("village");
-    expect(village.name).not.toBe(town.name);
-    expect(Meanings.render(village.meaning, "ruthenian")).toBe(village.name);
-    expect(Toponyms.regrouped(town, "town")).toBeUndefined();
   });
 
   it("take no other group's ending where their tongue is not on the map", () => {

@@ -3,8 +3,8 @@ import "@/model/physical/river-generator";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { River } from "@/model/physical/river-generator";
 import { Rivers } from "@/model/physical/river-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { projectRiverSurvey, surveyBurgRivers, surveyRiver } from "@/services/previews/river-water-survey";
+import type { Burg } from "@/types/burg";
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -9,18 +9,18 @@ import { Taxes } from "@/model/economy/taxes";
 import { Grid } from "@/model/graph/grid-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { Biomes } from "@/model/physical/biomes-generator";
+import { Climate } from "@/model/physical/climate/climate";
 import { Features } from "@/model/physical/features-generator";
 import { Ice } from "@/model/physical/ice-generator";
-import { Precipitation } from "@/model/physical/precipitation-generator";
 import { Relief } from "@/model/physical/relief-generator";
 import { Rivers } from "@/model/physical/river-generator";
-import { Temperature } from "@/model/physical/temperature-generator";
 import { Burgs } from "@/model/political/burgs-generator";
 import { Provinces } from "@/model/political/provinces-generator";
 import { States } from "@/model/political/states-generator";
 import { Events } from "@/model/story/events";
 import { Journeys } from "@/model/story/journeys/journeys-generator";
 import { Transports } from "@/model/story/journeys/transports-generator";
+import type { Burg } from "@/types/burg";
 import type { Point } from "@/types/global";
 import type { JourneyPoint, JourneySegment } from "@/types/journey";
 import type { PackedGraph, TypedArray } from "@/types/packed-graph";
@@ -31,7 +31,6 @@ import { getPolesOfInaccessibility } from "@/utils/path-utils";
 import type { Label } from "./annotations/labels-generator";
 import { GraphOverride } from "./graph/graph-override";
 import type { LockedRiver, River } from "./physical/river-generator";
-import type { Burg } from "./political/burgs-generator";
 import type { Regiment } from "./political/military-generator";
 import type { Province } from "./political/provinces-generator";
 import { Development } from "./society/development-generator";
@@ -82,8 +81,7 @@ class MapRestorationModule {
       grid.cells.h = heights;
       Features.markupGrid();
       if (erosion) Grid.addDeepDepressionLakes();
-      Temperature.generate();
-      Precipitation.generate();
+      Climate.generate();
       Pack.generate();
       Features.markupPack();
       GraphOverride.restore(); // re-apply the user's vertex edits that still fit the new graph
@@ -156,6 +154,7 @@ class MapRestorationModule {
     const features = this.restoreFeatures(parent, links, rivers === "restore");
     if (relief) this.restoreRelief(parent, links, projection);
     else pack.relief = [];
+    this.restoreZones(parent, links); // before any route is laid: new ones go around the impassable zones
     this.restoreRoutes(parent, projection, features); // before the states: a new capital connects to the roads
     this.restoreCultures(parent, projection);
     pack.cells.development = new Uint8Array(pack.cells.i.length); // founded capitals settle it before it is generated
@@ -168,7 +167,6 @@ class MapRestorationModule {
     this.restoreReligions(parent, projection);
     this.restoreMarkers(parent, projection);
     this.restoreEvents(parent, projection);
-    this.restoreZones(parent, links);
     this.restoreJourneys(parent, projection);
     this.restoreAddedLabels(parent, projection);
     pack.legends = parent.legends; // the boxes are static color keys, not bound to the graph
@@ -517,7 +515,6 @@ class MapRestorationModule {
     const n = cells.i.length;
     const from = parent.cells;
 
-    pack.biomes = parent.biomes;
     cells.biome = new Uint8Array(n);
     cells.s = new Int16Array(n);
     cells.pop = new Float32Array(n);
@@ -536,9 +533,7 @@ class MapRestorationModule {
       if (isWater(cell, pack)) continue;
 
       if (source === -1) {
-        const gridCell = cells.g[cell];
-        const { prec, temp } = grid.cells;
-        cells.biome[cell] = Biomes.getId(prec[gridCell], temp[gridCell], cells.h[cell], Boolean(cells.r[cell]));
+        cells.biome[cell] = Biomes.getId(cell);
         unlinked.push(cell);
         continue;
       }
@@ -643,7 +638,9 @@ class MapRestorationModule {
       return;
     }
 
-    const marine = Object.keys(parent.biomes[0]?.icons ?? {});
+    const marine = options.map.biomes.flatMap(biome =>
+      biome.types?.includes("water") ? Object.keys(biome.icons) : []
+    );
     pack.relief = parent.relief.flatMap(icon => {
       const [centerX, centerY] = [icon.x + icon.s / 2, icon.y + icon.s / 2];
       const [x, y] = projection(centerX, centerY);

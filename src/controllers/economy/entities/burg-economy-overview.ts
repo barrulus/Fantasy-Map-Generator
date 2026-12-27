@@ -9,10 +9,11 @@ import { isDemandEntry, isTradeEntry, Production } from "@/model/economy/product
 import { Prosperity } from "@/model/economy/prosperity";
 import type { SourceOption } from "@/model/economy/trade";
 import { Icons } from "@/model/icons";
-import { type Burg, Burgs } from "@/model/political/burgs-generator";
+import { Burgs } from "@/model/political/burgs-generator";
 import { formatPrice } from "@/model/units";
 import { goodBadge } from "@/renderers/draw-goods";
 import { Csv } from "@/services/io/csv";
+import type { Burg } from "@/types/burg";
 import type { Deal, DealKind, Good, Transaction } from "@/types/economy";
 import { developmentTip } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
@@ -39,8 +40,8 @@ import {
   tradeColumnTips,
   unitFor
 } from "@/ui/economy-view";
-import { zoomTo } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { Camera } from "@/ui/map/camera";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
 import { ensureEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
@@ -80,15 +81,15 @@ function open(burgId: number): void {
 
   const burg = pack.burgs[burgId];
   if (!burg || burg.removed) {
-    tip(t("Invalid burg. The selected burg does not exist or was removed."), true, "error", 5000);
+    toast(t("Invalid burg. The selected burg does not exist or was removed."), "error");
     return;
   }
   if (!Markets.ofBurg(burg)) {
-    tip(sentences(t("No market"), t("This burg is not connected to any market")), true, "error", 5000);
+    toast(sentences(t("No market"), t("This burg is not connected to any market")), "error");
     return;
   }
   if (!burg.production) {
-    tip(t("No production data for this burg."), true, "error", 5000);
+    toast(t("No production data for this burg."), "error");
     return;
   }
   activeBurgId = burgId;
@@ -169,7 +170,7 @@ function onBodyClick(event: MouseEvent): void {
   const zoom = target.closest<HTMLElement>("[data-zoom-market]");
   if (zoom) {
     const center = pack.burgs[Markets.get(Number(zoom.dataset.zoomMarket))?.centerBurgId ?? 0];
-    if (center?.i) zoomTo(center.x, center.y, 8, 2000);
+    if (center?.i) Camera.zoomTo(center.x, center.y, 8, 2000);
     return;
   }
 
