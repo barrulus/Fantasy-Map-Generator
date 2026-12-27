@@ -48,7 +48,7 @@ const SLOTS = {
   biome: {
     label: t("biome relief pools"),
     owners: () =>
-      (pack.biomes ?? []).flatMap(biome => (biome.removed ? [] : Object.keys(biome.icons).map(icon => ({ icon }))))
+      options.map.biomes.flatMap(biome => (biome.removed ? [] : Object.keys(biome.icons).map(icon => ({ icon }))))
   },
   reliefRule: {
     label: t("relief rules"),
@@ -75,6 +75,13 @@ const SAFE_ID = /^[\w-]+$/; // ids go into markup unescaped
 
 /** The pictures a map carries: part of its setup like the transport types, saved in `options.map.customIcons` */
 class CustomIconList {
+  private readonly listeners = new Set<(id: string) => void>();
+
+  /** for what draws icons on a canvas: a `<use>` follows its symbol by itself */
+  subscribe(listener: (id: string) => void): void {
+    this.listeners.add(listener);
+  }
+
   get all(): CustomIcon[] {
     return options.map.customIcons;
   }
@@ -116,6 +123,7 @@ class CustomIconList {
   private changed(id: string): void {
     Options.iconsChanged();
     Icons.syncCustomIcon(id);
+    for (const listener of this.listeners) listener(id);
   }
 }
 
@@ -377,7 +385,7 @@ class IconLibrary {
       error => {
         this.settled.set(set, "failed");
         log.error(`Failed to load ${set} icons`, error);
-        notify(t("Cannot load {{set}} icons. Reload the page or retry the action.", { set }), "error", 8000);
+        notify(t("Cannot load {{set}} icons. Reload the page or retry the action.", { set }), "error");
       }
     );
     this.loading.set(set, attempt);

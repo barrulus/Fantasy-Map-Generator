@@ -15,10 +15,11 @@ import { Journeys } from "@/model/story/journeys/journeys-generator";
 import { Styles } from "@/model/styles/styles";
 import { applyVignetteOptions } from "@/renderers/draw-vignette";
 import { zonesFilter } from "@/renderers/draw-zones";
+import { FlowAnimation } from "@/renderers/flow/flow-animation";
 import { Hatches } from "@/renderers/hatches";
 import { HeightmapColorSchemes } from "@/renderers/heightmap/heightmap-color-schemes";
 import { Layers } from "@/renderers/layers";
-import { applyPerformanceSettings } from "@/renderers/performance";
+import { MapPerformance } from "@/renderers/performance";
 import { StyleWriter } from "@/renderers/style-writer";
 import { TradeAnimation } from "@/renderers/trade-animation";
 import { undraw } from "@/renderers/undraw";
@@ -31,10 +32,11 @@ import { focusOn, generateMapOnLoad } from "@/services/url-params";
 import { clearCache, compareVersions, isValidVersion, parseMapVersion, VERSION } from "@/services/versioning";
 import { App } from "@/ui/app-commands";
 import { Dialog } from "@/ui/dialog/dialog";
-import { fitMapToScreen } from "@/ui/map/canvas";
+import { Camera } from "@/ui/map/camera";
+import { applyGraphSize, fitMapToScreen } from "@/ui/map/canvas";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { invokeActiveZooming, resetZoom } from "@/ui/map/zoom";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { link, parseError } from "@/utils/common-utils";
 import { sentences, t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
@@ -46,7 +48,7 @@ import { safeParseJSON } from "@/utils/string-utils";
 async function quickLoad(): Promise<void> {
   const latest = await BrowserSaves.latest();
   if (latest) return loadFromBrowser(latest.id);
-  tip(t("No map stored. Save map to browser storage first"), true, "error", 2000);
+  toast(t("No map stored. Save map to browser storage first"), "error");
   log.error("No map stored");
 }
 
@@ -78,7 +80,7 @@ async function createSharableDropboxLink(): Promise<void> {
     sharableLinkContainer.style.display = "block";
   } catch (error) {
     log.error(error);
-    return tip(t("Dropbox API error. Can not create link."), true, "error", 2000);
+    return toast(t("Dropbox API error. Can not create link."), "error");
   }
 }
 
@@ -103,7 +105,7 @@ function loadMapPrompt(blob: Blob): void {
       uploadMap(blob);
     } catch (error) {
       log.error(error);
-      tip(t("Cannot load last saved map"), true, "error", 2000);
+      toast(t("Cannot load last saved map"), "error");
     }
   }
 }
@@ -166,7 +168,7 @@ let uploadTimeStart = 0;
 async function uploadMap(file: Blob, callback?: () => void): Promise<void> {
   if (options.app.mode) {
     callback?.();
-    tip(t("Map cannot be loaded in EDIT mode, please complete the edit and retry"), false, "error");
+    toast(t("Map cannot be loaded in EDIT mode, please complete the edit and retry"), "error");
     return;
   }
   uploadTimeStart = performance.now();
@@ -203,6 +205,13 @@ async function uncompress(compressedData: ArrayBuffer): Promise<Uint8Array | nul
   }
 }
 
+/** Records are joined by CRLF, which a text editor or git may change. Only record 5, the svg of an old file, has lines of its own: they end where the grid record starts */
+export function splitRecords(content: string): string[] {
+  const lines = content.split(content.includes("\r\n") ? "\r\n" : "\n");
+  const grid = lines.findIndex(line => line.startsWith('{"spacing"'));
+  return grid < 6 ? lines : [...lines.slice(0, 5), lines.slice(5, grid).join("\n"), ...lines.slice(grid)];
+}
+
 async function parseLoadedResult(
   result: ArrayBuffer | Uint8Array
 ): Promise<{ mapData: string[] | null; mapVersion: string | null }> {
@@ -211,13 +220,7 @@ async function parseLoadedResult(
 
     // data can be in FMG internal format or base64 encoded
     const isDelimited = resultAsString.substring(0, 10).includes("|");
-    let content = isDelimited ? resultAsString : decodeURIComponent(atob(resultAsString));
-
-    // CRLF line endings inside the svg record would break the split by records
-    const svgContent = content.match(/<svg[^>]*id="map"[\s\S]*?<\/svg>/)?.[0];
-    if (svgContent?.includes("\r\n")) content = content.replace(svgContent, svgContent.replace(/\r\n/g, "\n"));
-
-    const mapData = content.split("\r\n"); // split by CRLF
+    const mapData = splitRecords(isDelimited ? resultAsString : decodeURIComponent(atob(resultAsString)));
     const mapVersion = parseMapVersion(mapData[0].split("|")[0] || mapData[0] || "");
 
     return { mapData, mapVersion };
@@ -272,11 +275,11 @@ async function parseLoadedData(data: string[], mapVersion: string | null): Promi
 
   try {
     const isOutdated = compareVersions(mapVersion, VERSION).isOlder;
-    const autoUpdate = isOutdated ? await import("./auto-update") : null; // every migration is gated on an older version
+    const mapUpdate = isOutdated ? (await import("@/services/migrations/map-update")).MapUpdate : null;
 
     Dialog.closeAll(undefined, { minimized: true });
 
-    autoUpdate?.migrateLegacySettings(mapVersion!, data);
+    mapUpdate?.updateRecords(mapVersion!, data);
     const settings = data[1] ? safeParseJSON(data[1]) : null;
     if (!settings) throw new Error("Map settings are missing or malformed");
     Options.applyLoaded(settings);
@@ -311,36 +314,19 @@ async function parseLoadedData(data: string[], mapVersion: string | null): Promi
     grid.cells.f = Uint16Array.from(data[9].split(","), Number);
     grid.cells.t = Int8Array.from(data[10].split(","), Number);
     grid.cells.temp = Int8Array.from(data[11].split(","), Number);
+    const coastlineRepairs = MapRepair.repairCoastline();
     Pack.generate();
     Features.markupPack();
-    if (data[3]?.startsWith("[")) {
-      type LoadedBiome = (typeof pack.biomes)[number] & {
-        cells?: number;
-        area?: number;
-        rural?: number;
-        urban?: number;
-      };
-      const loadedBiomes: LoadedBiome[] = JSON.parse(data[3]);
-      for (const biome of loadedBiomes) {
-        delete biome.cells;
-        delete biome.area;
-        delete biome.rural;
-        delete biome.urban;
-      }
-      pack.biomes = loadedBiomes;
-    } else {
-      pack.biomes = [];
-    }
     pack.features = JSON.parse(data[12]);
     pack.cultures = JSON.parse(data[13]);
     pack.states = JSON.parse(data[14]);
     pack.burgs = JSON.parse(data[15]);
-    pack.religions = data[29] ? JSON.parse(data[29]) : ([{ i: 0, name: "No religion" }] as typeof pack.religions);
-    pack.provinces = data[30] ? JSON.parse(data[30]) : ([0] as unknown as typeof pack.provinces);
-    pack.rivers = data[32] ? JSON.parse(data[32]) : [];
-    pack.markers = data[35] ? JSON.parse(data[35]) : [];
-    pack.routes = data[37] ? JSON.parse(data[37]) : [];
-    pack.zones = data[38] ? JSON.parse(data[38]) : [];
+    pack.religions = JSON.parse(data[29]);
+    pack.provinces = JSON.parse(data[30]);
+    pack.rivers = JSON.parse(data[32]);
+    pack.markers = JSON.parse(data[35]);
+    pack.routes = JSON.parse(data[37]);
+    pack.zones = JSON.parse(data[38]);
     pack.cells.biome = Uint8Array.from(data[16].split(","), Number);
     pack.cells.burg = Uint32Array.from(data[17].split(","), Number);
     pack.cells.conf = Uint16Array.from(data[18].split(","), Number);
@@ -351,37 +337,33 @@ async function parseLoadedData(data: string[], mapVersion: string | null): Promi
     // data[23] had deprecated cells.road
     pack.cells.s = Int16Array.from(data[24].split(","), Number); // old files hold wrapped negatives, which wrap back
     pack.cells.state = Uint16Array.from(data[25].split(","), Number);
-    pack.cells.religion = data[26]
-      ? Uint16Array.from(data[26].split(","), Number)
-      : new Uint16Array(pack.cells.i.length);
-    pack.cells.province = data[27]
-      ? Uint16Array.from(data[27].split(","), Number)
-      : new Uint16Array(pack.cells.i.length);
+    pack.cells.religion = Uint16Array.from(data[26].split(","), Number);
+    pack.cells.province = Uint16Array.from(data[27].split(","), Number);
     // data[28] had deprecated cells.crossroad
     // data[33] had deprecated rulers, now replaced by pack.measurers
-    pack.cells.routes = data[36] ? JSON.parse(data[36]) : {};
-    pack.ice = data[39] ? JSON.parse(data[39]) : [];
-    pack.cells.good = data[40] ? Uint16Array.from(data[40].split(","), Number) : new Uint16Array(pack.cells.i.length);
-    if (data[41]) options.map.goods = JSON.parse(data[41]); // older maps keep goods outside the settings
-    pack.markets = data[42] ? JSON.parse(data[42]) : [];
-    pack.deals = data[43] ? JSON.parse(data[43]) : [];
-    pack.cells.market = data[44] ? Uint16Array.from(data[44].split(","), Number) : new Uint16Array(pack.cells.i.length);
-    if (data[54]) pack.cells.prosperity = Uint8Array.from(data[54].split(","), Number); // auto-update adds it to older maps
-    if (data[55]) pack.cells.development = Uint8Array.from(data[55].split(","), Number); // auto-update adds it to older maps
-    pack.measurers = data[46] ? JSON.parse(data[46]) : [];
-    pack.addedLabels = data[47] ? JSON.parse(data[47]) : [];
-    pack.relief = data[49] ? JSON.parse(data[49]) : [];
-    pack.journeys = data[52] ? JSON.parse(data[52]) : [];
-    pack.legends = data[53] ? JSON.parse(data[53]) : [];
-    pack.events = data[56] ? JSON.parse(data[56]) : [];
+    pack.cells.routes = JSON.parse(data[36]);
+    pack.ice = JSON.parse(data[39]);
+    pack.cells.good = Uint16Array.from(data[40].split(","), Number);
+    // data[41] had deprecated goods, now options.map.goods
+    pack.markets = JSON.parse(data[42]);
+    pack.deals = JSON.parse(data[43]);
+    pack.cells.market = Uint16Array.from(data[44].split(","), Number);
+    if (data[54]) pack.cells.prosperity = Uint8Array.from(data[54].split(","), Number); // the map update adds it to older maps
+    if (data[55]) pack.cells.development = Uint8Array.from(data[55].split(","), Number); // the map update adds it to older maps
+    pack.measurers = JSON.parse(data[46]);
+    pack.addedLabels = JSON.parse(data[47]);
+    pack.relief = JSON.parse(data[49]);
+    pack.journeys = JSON.parse(data[52]);
+    pack.legends = JSON.parse(data[53]);
+    pack.events = JSON.parse(data[56]);
 
     await NameBases.loadUsed();
 
-    await autoUpdate?.resolveVersionConflicts(mapVersion!, data);
+    await mapUpdate?.resolveVersionConflicts(mapVersion!, data);
 
     Hatches.sync();
 
-    const styleRecord = data[48] ? safeParseJSON(data[48]) : undefined; // data[48] should be already migrated by auto-update
+    const styleRecord = data[48] ? safeParseJSON(data[48]) : undefined;
     Styles.set(Styles.parse(styleRecord));
     StylePresetsService.ensureGroupStyles();
 
@@ -396,12 +378,13 @@ async function parseLoadedData(data: string[], mapVersion: string | null): Promi
       ])
     );
 
-    const repairs = MapRepair.repair();
+    const repairs = [...coastlineRepairs, ...MapRepair.repair()];
 
     Goods.sync();
     Markets.sync();
     Routes.sync();
     TradeAnimation.sync();
+    FlowAnimation.keepOnly(Layers.state.active);
     Journeys.sync();
 
     // add custom heightmap color scheme if any
@@ -412,16 +395,17 @@ async function parseLoadedData(data: string[], mapVersion: string | null): Promi
       HeightmapColorSchemes.ensure(scheme);
     }
 
+    applyGraphSize();
     await Layers.loadIcons();
+    StyleWriter.writeAll(); // before the draw: the icons take their ink from it
     Layers.drawAll();
-    StyleWriter.writeAll();
     applyVignetteOptions(); // the vignette mask is renderer-owned; its applier shapes it from the store
-    applyPerformanceSettings();
+    MapPerformance.apply();
     applyDefaultViewboxEvents();
     fitMapToScreen();
-    resetZoom(0); // an opened map is shown fitted, whatever window size it was made on
+    Camera.reset(0); // an opened map is shown fitted, whatever window size it was made on
     focusOn();
-    invokeActiveZooming();
+    Camera.settle();
 
     log.warn(`TOTAL: ${rn((performance.now() - uploadTimeStart) / 1000, 2)}s`);
 
@@ -431,15 +415,10 @@ async function parseLoadedData(data: string[], mapVersion: string | null): Promi
     registerMap(mapCreatedAt);
     MapRepair.report(repairs);
     const loaded = t("Map is successfully loaded");
-    tip(
-      options.map.viewOnly ? sentences(loaded, t("It is view-only: editing is disabled")) : loaded,
-      true,
-      "success",
-      7000
-    );
+    toast(options.map.viewOnly ? sentences(loaded, t("It is view-only: editing is disabled")) : loaded, "success");
   } catch (error) {
     log.error(error);
-    clearMainTip();
+    StatusLine.clear();
 
     Dialog.message({
       message: /* html */ `${t("An error occurred while loading the map. Select a different file to load, generate a new random map or cancel the loading.")}<br>${t("Map version: {{map}}. Generator version: {{generator}}.", { map: mapVersion, generator: VERSION })}

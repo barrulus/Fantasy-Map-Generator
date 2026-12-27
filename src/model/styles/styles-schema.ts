@@ -5,8 +5,19 @@ import {
   CLIPS,
   CONTOUR_INTERVALS,
   CONTOUR_MODES,
+  FLOW_DISPLAYS,
   FONT_STYLES,
   FONT_WEIGHTS,
+  FRAME_CORNER_STYLES,
+  FRAME_EDGES,
+  FRAME_LINES,
+  FRAME_MOTIF_LABELS,
+  FRAME_ORNAMENTS,
+  FRAME_PLATES,
+  FRAME_TITLE_LINES,
+  FRAME_TITLE_POSITIONS,
+  FRAME_TITLE_SHAPES,
+  FRAME_TRIM_SIDES,
   HACHURE_MODES,
   HEIGHTMAP_CURVES,
   LAKE_EMBELLISHMENTS,
@@ -16,8 +27,10 @@ import {
   POPULATION_TYPES,
   RELIEF_SET_LABELS,
   RELIEF_SETS,
+  TEXT_CASES,
   TEXT_DECORATIONS,
   WAVE_TYPES,
+  WIND_COLORS,
   ZOOM_SIZES,
   type ZoomSize
 } from "@/data/style-choices";
@@ -46,8 +59,8 @@ const count = (min: number, max: number, fieldMeta: StyleMeta = {}) =>
 const number = (fieldMeta: StyleMeta = {}) => meta(z.number(), fieldMeta); // a slider when `range` is given
 const flag = (fieldMeta: StyleMeta) => meta(z.boolean(), fieldMeta);
 const text = (fieldMeta: StyleMeta) => meta(z.string(), fieldMeta);
-const choice = (choices: Record<string, string>, fieldMeta: StyleMeta = {}) =>
-  meta(z.enum(Object.keys(choices)), { choices, ...fieldMeta });
+const choice = <Id extends string>(choices: Record<Id, string>, fieldMeta: StyleMeta = {}) =>
+  meta(z.enum(Object.keys(choices) as Id[]), { choices, ...fieldMeta });
 const solidColor = (fieldMeta: StyleMeta = {}) => meta(hexColor.clone(), { control: "color", ...fieldMeta });
 
 // --- shared attrs -----------------------------------------------------------------------------------
@@ -150,6 +163,112 @@ const shift = (axis: "x" | "y", reach: number, step: number, tip: string) =>
   number({ label: axis === "x" ? t("Shift x") : t("Shift y"), range: [-reach, reach], step, tip });
 
 // --- feature parts ----------------------------------------------------------------------------------
+// the opacity beside a color of the frame; 0 leaves the map to show
+const framePaint = (group: string) =>
+  range(0, 1, {
+    group,
+    label: t("Opacity"),
+    step: 0.05,
+    tip: sentences(t("Set fill opacity"), `0: ${t("transparent")}, 1: ${t("solid")}`)
+  });
+
+/** A part of the frame: a card folded until it is looked into, with a checkbox that turns the part on */
+const framePart = <Options extends z.ZodRawShape, Attrs extends z.ZodRawShape>(
+  label: string,
+  options: Options,
+  attrs: Attrs
+) =>
+  meta(
+    z.strictObject({ options: z.strictObject({ show: flag({ label }), ...options }), attrs: z.strictObject(attrs) }),
+    { label, gate: "options.show", folded: true }
+  );
+
+const frameLine = <Id extends string>(label: string, types: Record<Id, string>) =>
+  framePart(
+    label,
+    { type: choice(types, { label: t("Type") }), width: range(0.5, 40, { label: t("Width"), step: 0.5 }) },
+    { stroke, "stroke-dasharray": strokeDasharray }
+  );
+
+const frameGround = {
+  ground: solidColor({ group: t("Color"), label: t("Background") }),
+  groundOpacity: framePaint(t("Color"))
+};
+const framePaints = {
+  fill: variant(fill, { group: t("Color"), label: t("Fill") }),
+  stroke: variant(stroke, { group: t("Color"), label: t("Stroke") }),
+  "stroke-width": variant(strokeWidth, { group: t("Color"), label: t("Stroke width"), range: [0, 5] })
+};
+const framePattern = <Extra extends z.ZodRawShape>(label: string, extra: Extra) =>
+  framePart(
+    label,
+    {
+      motif: choice(FRAME_MOTIF_LABELS, { label: t("Pattern") }),
+      ...extra,
+      width: range(2, 80, { label: t("Width"), step: 0.5 }),
+      length: range(0.25, 10, { label: t("Length"), step: 0.05 }),
+      gap: range(0, 200, { label: t("Corner gap"), step: 1 }),
+      shading: range(0, 1, { label: t("Shading"), step: 0.05 }),
+      ...frameGround,
+      accent: solidColor({ group: t("Color"), label: t("Second color") })
+    },
+    framePaints
+  );
+
+// numbers over cells or grid tiles: size is a share of the cell, shifts are in font sizes
+const indexes = (tip?: string) =>
+  meta(
+    z.strictObject({
+      attrs: z.strictObject({
+        opacity,
+        fill: solidColor({ label: t("Color"), tip: t("Set fill color") }),
+        "font-family": fontFamily,
+        stroke: strokeGroup.stroke,
+        "stroke-opacity": strokeGroup["stroke-opacity"],
+        "stroke-width": meta(z.number().min(0), {
+          group: t("Stroke"),
+          label: t("Width"),
+          range: [0, 2],
+          step: 0.01,
+          tip: t("Set stroke width")
+        }).default(0),
+        filter,
+        mask: clip
+      }),
+      options: z.strictObject({
+        show: flag({ label: t("Indexes"), tip }),
+        size: number({ label: t("Size"), range: [0.05, 1], step: 0.01 }),
+        dx: number({
+          label: t("Shift x"),
+          range: [-5, 5],
+          step: 0.05,
+          tip: t("Horizontal shift (positive moves right)")
+        }),
+        dy: number({
+          label: t("Shift y"),
+          range: [-5, 5],
+          step: 0.05,
+          tip: t("Vertical shift (positive moves down)")
+        })
+      })
+    }),
+    { gate: "options.show", label: t("Indexes") }
+  );
+
+const indexesDefault = ({ size, dy }: { size: number; dy: number }) => ({
+  attrs: {
+    opacity: null,
+    fill: "#808080",
+    "font-family": "Arial",
+    stroke: "#ffffff",
+    "stroke-opacity": null,
+    "stroke-width": 0,
+    filter: null,
+    mask: null
+  },
+  options: { show: false, size, dx: 0, dy }
+});
+
 const borders = z.strictObject({
   attrs: z.strictObject({
     stroke,
@@ -314,17 +433,13 @@ const coastlineBands = meta(
 // coastal and distant-sea strokes around a clear offshore band
 const oceanWaves = meta(
   z.strictObject({
-    // the renderer bakes the stroke into the drawing
-    attrs: meta(
-      z.strictObject({
-        opacity,
-        stroke: strokeGroup.stroke,
-        "stroke-width": variant(strokeGroup["stroke-width"], { range: [0.05, 2], step: 0.05 }),
-        "stroke-dasharray": strokeGroup["stroke-dasharray"],
-        filter
-      }),
-      { effect: "draw" }
-    ),
+    attrs: z.strictObject({
+      opacity,
+      stroke: strokeGroup.stroke,
+      "stroke-width": variant(strokeGroup["stroke-width"], { range: [0.05, 2], step: 0.05 }),
+      "stroke-dasharray": strokeGroup["stroke-dasharray"],
+      filter
+    }),
     options: z.strictObject({
       render: flag({
         label: t("Ocean embellishment"),
@@ -351,10 +466,10 @@ const oceanWaves = meta(
     })
   }),
   { gate: "options.render", label: t("Ocean embellishment") }
-).default({
+).default(() => ({
   attrs: { opacity: 0.5, stroke: "#1f3846", "stroke-width": 0.5, "stroke-dasharray": null, filter: null },
-  options: { render: false, type: "waves", density: 1, length: 1, reach: 4, halo: 0.25 }
-});
+  options: { render: false, type: "waves" as const, density: 1, length: 1, reach: 4, halo: 0.25 }
+}));
 
 // how a layer's size follows the zoom (renderers/viewport/viewport.ts)
 const zoomSizeOption = (zoomSize: ZoomSize) =>
@@ -368,12 +483,7 @@ const zoomOptions = (zoomSize: ZoomSize) =>
   z.strictObject({ zoomSize: zoomSizeOption(zoomSize) }).default({ zoomSize });
 
 const burgGroup = z.strictObject({
-  attrs: z.strictObject({
-    opacity,
-    ...fillGroup,
-    ...strokeGroup,
-    filter
-  }),
+  attrs: meta(z.strictObject({ opacity, ...fillGroup, ...strokeGroup, filter }), { effect: "draw" }), // on a canvas
   options: z.strictObject({
     size: number({ label: t("Icon size"), range: [0.01, 100], step: 0.01 }),
     icon: text({ control: "icon", label: t("Icon"), tip: t("Select icon") })
@@ -419,6 +529,18 @@ const padding = (side: string) =>
     tip: t("Background element padding in pixels")
   });
 
+// the trails or arrows of the Winds and Currents layers
+const flowDisplay = choice(FLOW_DISPLAYS, {
+  label: t("Display"),
+  tip: t("Moving trails, or still arrows as in exported images")
+}).default("animation");
+const flowOptions = {
+  density: range(0.2, 3, { label: t("Density"), range: [0.2, 3], step: 0.1 }),
+  length: range(0.2, 3, { label: t("Length"), range: [0.2, 3], step: 0.1 }),
+  speed: range(0.2, 3, { label: t("Speed"), range: [0.2, 3], step: 0.1 }),
+  width: range(0.2, 4, { label: t("Width"), range: [0.2, 4], step: 0.1 })
+};
+
 export const stylesSchema = z.strictObject({
   biomes: z.strictObject({ attrs: z.strictObject({ opacity, filter }) }),
   borders: z.strictObject({
@@ -445,63 +567,9 @@ export const stylesSchema = z.strictObject({
     attrs: z.strictObject({ ...strokeGroup, filter, mask: clip }),
     groups: z
       .strictObject({
-        cellIndexes: meta(
-          z.strictObject({
-            attrs: z.strictObject({
-              opacity,
-              fill: solidColor({ label: t("Color"), tip: t("Set fill color") }),
-              "font-family": fontFamily,
-              stroke: strokeGroup.stroke,
-              "stroke-opacity": strokeGroup["stroke-opacity"],
-              "stroke-width": meta(z.number().min(0), {
-                group: t("Stroke"),
-                label: t("Width"),
-                range: [0, 2],
-                step: 0.01,
-                tip: t("Set stroke width")
-              }).default(0),
-              filter,
-              mask: clip
-            }),
-            options: z.strictObject({
-              show: flag({ label: t("Indexes"), tip: t("Render cell ID numbers") }),
-              size: number({
-                label: t("Size"),
-                range: [0.05, 1],
-                step: 0.01
-              }),
-              dx: number({
-                label: t("Shift x"),
-                range: [-5, 5],
-                step: 0.05,
-                tip: t("Horizontal shift (positive moves right)")
-              }),
-              dy: number({
-                label: t("Shift y"),
-                range: [-5, 5],
-                step: 0.05,
-                tip: t("Vertical shift (positive moves down)")
-              })
-            })
-          }),
-          { gate: "options.show", label: t("Indexes") }
-        )
+        cellIndexes: indexes(t("Render cell ID numbers"))
       })
-      .default({
-        cellIndexes: {
-          attrs: {
-            opacity: null,
-            fill: "#808080",
-            "font-family": "Arial",
-            stroke: "#ffffff",
-            "stroke-opacity": null,
-            "stroke-width": 0,
-            filter: null,
-            mask: null
-          },
-          options: { show: false, size: 0.15, dx: 0, dy: 0 }
-        }
-      })
+      .default(() => ({ cellIndexes: indexesDefault({ size: 0.15, dy: 0 }) }))
   }),
   coastline: z.strictObject({
     groups: z.strictObject({
@@ -526,6 +594,7 @@ export const stylesSchema = z.strictObject({
       )
     })
   }),
+  controls: z.strictObject({ options: zoomOptions("geometric") }),
   coordinates: z.strictObject({
     attrs: z.strictObject({
       stroke,
@@ -538,6 +607,17 @@ export const stylesSchema = z.strictObject({
       mask: clip
     })
   }),
+  currents: z.strictObject({
+    attrs: z.strictObject({ opacity }),
+    options: z.strictObject({
+      display: flowDisplay,
+      warm: solidColor({ label: t("Warm") }),
+      cold: solidColor({ label: t("Cold") }),
+      neutral: solidColor({ label: t("Neutral") }).default("#ffffff"),
+      shading: flag({ label: t("Shading") }).default(false),
+      ...flowOptions
+    })
+  }),
   cultures: z.strictObject({ attrs: z.strictObject({ opacity, ...strokeGroup, filter }) }),
   emblems: z.strictObject({
     attrs: z.strictObject({ opacity, "stroke-width": variant(strokeWidth, { label: t("Stroke width") }), filter }),
@@ -548,6 +628,63 @@ export const stylesSchema = z.strictObject({
     })
   }),
   fogging: z.strictObject({ attrs: z.strictObject({ opacity, fill, mask, filter }) }),
+  // a stack of parts from the window's edge in: outer line, trim, band, trim, inner line; the renderer bakes them all
+  frame: meta(
+    z.strictObject({
+      attrs: z.strictObject({ opacity, filter }),
+      options: z.strictObject({
+        scale: range(0.25, 4, { label: t("Scale"), step: 0.05 }),
+        margin: range(0, 100, { label: t("Margin"), step: 1 }),
+        spacing: range(0, 20, { label: t("Spacing"), step: 0.5 }),
+        corners: choice(FRAME_CORNER_STYLES, { group: t("Corners"), label: t("Shape") }),
+        cornerSize: range(0, 200, { group: t("Corners"), label: t("Size"), step: 1 }),
+        paper: solidColor({ group: t("Background"), label: t("Color") }),
+        paperOpacity: framePaint(t("Background")),
+        mat: solidColor({ group: t("Outside"), label: t("Color") }),
+        matOpacity: framePaint(t("Outside"))
+      }),
+      groups: z.strictObject({
+        outer: frameLine(t("Outer line"), FRAME_EDGES),
+        trim: framePattern(t("Trim"), { sides: choice(FRAME_TRIM_SIDES, { label: t("Position") }) }),
+        band: framePattern(t("Band"), {}),
+        inner: frameLine(t("Inner line"), FRAME_LINES),
+        scale: framePattern(t("Scale bars"), {}),
+        corners: framePart(
+          t("Corners"),
+          {
+            ornament: choice(FRAME_ORNAMENTS, { label: t("Type") }),
+            size: range(0.5, 10, { label: t("Size"), step: 0.1 }),
+            plate: choice(FRAME_PLATES, { label: t("Background") }),
+            ...frameGround
+          },
+          framePaints
+        ),
+        title: framePart(
+          t("Title"),
+          {
+            text: text({ label: t("Text") }),
+            case: choice(TEXT_CASES, { label: t("Case"), tip: t("Change the letter case") }),
+            position: choice(FRAME_TITLE_POSITIONS, { label: t("Position") }),
+            shift: range(-100, 300, { label: t("Shift"), step: 1 }),
+            shape: choice(FRAME_TITLE_SHAPES, { group: t("Background"), label: t("Shape") }),
+            padding: range(0, 50, { group: t("Background"), label: t("Padding"), step: 0.5 }),
+            background: solidColor({ group: t("Background"), label: t("Color") }),
+            backgroundOpacity: framePaint(t("Background")),
+            line: choice(FRAME_TITLE_LINES, { group: t("Stroke"), label: t("Type") }),
+            lineWidth: range(0, 20, { group: t("Stroke"), label: t("Width"), step: 0.5 }),
+            lineColor: solidColor({ group: t("Stroke"), label: t("Color") })
+          },
+          {
+            "font-family": variant(fontFamily, { group: t("Label") }),
+            "font-size": variant(fontSizePx, { group: t("Label"), range: [8, 100] }),
+            fill: variant(solidColor(), { group: t("Label"), label: t("Color") }),
+            "letter-spacing": range(0, 30, { group: t("Label"), label: t("Spacing"), step: 0.5 }).nullable()
+          }
+        )
+      })
+    }),
+    { effect: "draw" }
+  ),
   goods: z.strictObject({
     groups: z.strictObject({
       goodsCells: meta(
@@ -646,10 +783,16 @@ export const stylesSchema = z.strictObject({
       scale: number({ label: t("Scale"), range: [0.1, 10], step: 0.01, tip: t("Set grid cells scale multiplier") }),
       dx: shift("x", 100, 1, t("Shift by x axis in pixels")),
       dy: shift("y", 100, 1, t("Shift by y axis in pixels"))
-    })
+    }),
+    groups: z
+      .strictObject({
+        gridIndexes: indexes()
+      })
+      .default(() => ({ gridIndexes: indexesDefault({ size: 0.25, dy: -1 }) }))
   }),
   heightmap: z.strictObject({ groups: z.strictObject({ landHeights, oceanHeights }) }),
   ice: z.strictObject({ attrs: z.strictObject({ opacity, fill, ...strokeGroup, filter }) }),
+  koppen: z.strictObject({ attrs: z.strictObject({ opacity, filter, mask: clip }) }),
   journeys: z.strictObject({
     attrs: z.strictObject({ opacity, ...dashGroup, filter, mask: clip }),
     options: z
@@ -756,7 +899,10 @@ export const stylesSchema = z.strictObject({
       }).nullable()
     })
   }),
-  markers: z.strictObject({ attrs: z.strictObject({ opacity, filter }), options: zoomOptions("geometric") }),
+  markers: z.strictObject({
+    attrs: meta(z.strictObject({ opacity, filter }), { effect: "draw" }), // on a canvas
+    options: zoomOptions("geometric")
+  }),
   markets: z.strictObject({
     attrs: z.strictObject({
       "fill-opacity": fillGroup["fill-opacity"],
@@ -799,39 +945,42 @@ export const stylesSchema = z.strictObject({
       zoomSize: zoomSizeOption("geometric")
     })
   }),
-  ocean: z.strictObject({
-    options: z.strictObject({ bands: coastlineBands }),
-    groups: z.strictObject({
-      base: meta(
-        z.strictObject({
-          attrs: z.strictObject({ fill })
-        }),
-        { label: t("Base") }
-      ),
-      pattern: meta(
-        z.strictObject({
-          attrs: z.strictObject({
-            href: choice(OCEAN_PATTERNS, { label: t("Image"), tip: t("Select ocean pattern") }),
-            opacity
-          })
-        }),
-        { label: t("Pattern") }
-      ),
-      oceanLayers: meta(
-        z.strictObject({
-          attrs: z.strictObject({ filter }),
-          options: z.strictObject({
-            outline: choice(OCEAN_OUTLINES, {
-              label: t("Ocean layers"),
-              tip: t("Define the coast outline contours scheme")
+  ocean: meta(
+    z.strictObject({
+      options: z.strictObject({ bands: coastlineBands }),
+      groups: z.strictObject({
+        base: meta(
+          z.strictObject({
+            attrs: z.strictObject({ fill })
+          }),
+          { label: t("Base") }
+        ),
+        pattern: meta(
+          z.strictObject({
+            attrs: z.strictObject({
+              href: choice(OCEAN_PATTERNS, { label: t("Image"), tip: t("Select ocean pattern") }),
+              opacity
             })
-          })
-        }),
-        { label: t("Ocean layers") }
-      ),
-      oceanWaves
-    })
-  }),
+          }),
+          { label: t("Pattern") }
+        ),
+        oceanLayers: meta(
+          z.strictObject({
+            attrs: z.strictObject({ filter }),
+            options: z.strictObject({
+              outline: choice(OCEAN_OUTLINES, {
+                label: t("Ocean layers"),
+                tip: t("Define the coast outline contours scheme")
+              })
+            })
+          }),
+          { label: t("Ocean layers") }
+        ),
+        oceanWaves
+      })
+    }),
+    { effect: "draw" } // on a canvas
+  ),
   population: z.strictObject({
     attrs: z.strictObject({ opacity, ...dashGroup, filter, mask: clip }),
     options: z
@@ -864,16 +1013,22 @@ export const stylesSchema = z.strictObject({
     })
   }),
   precipitation: z.strictObject({
-    attrs: z.strictObject({ opacity, fill, ...strokeGroup, filter, mask: clip })
+    attrs: z.strictObject({ opacity, fill, ...strokeGroup, filter, mask: clip }),
+    options: z.strictObject({
+      mode: choice({ circles: t("Circle"), fill: t("Fill") }, { label: t("Style"), effect: "draw" })
+    })
   }),
   provinces: z.strictObject({ attrs: z.strictObject({ opacity, filter }) }),
   relief: z.strictObject({
-    attrs: z.strictObject({
-      opacity,
-      stroke: variant(color, { label: t("Color"), tip: t("Set stroke color") }).default("#23343f"),
-      filter,
-      mask: clip
-    }),
+    attrs: meta(
+      z.strictObject({
+        opacity,
+        stroke: variant(color, { label: t("Color"), tip: t("Set stroke color") }).default("#23343f"),
+        filter,
+        mask: clip
+      }),
+      { effect: "draw" } // on a canvas
+    ),
     options: z.strictObject({
       set: meta(z.enum(RELIEF_SETS), {
         choices: RELIEF_SET_LABELS,
@@ -947,9 +1102,16 @@ export const stylesSchema = z.strictObject({
     )
   }),
   scaleBar: z.strictObject({
-    attrs: z.strictObject({ opacity, fill, "font-size": variant(fontSizePx, { effect: "draw" }) }),
+    attrs: z.strictObject({
+      opacity,
+      fill,
+      "font-family": variant(fontFamily, { effect: "draw" }),
+      "font-size": variant(fontSizePx, { effect: "draw" })
+    }),
     options: z.strictObject({
       barSize: number({ label: t("Bar size"), range: [0.5, 5], step: 0.1 }),
+      barColor: solidColor({ label: t("Bar color") }),
+      secondColor: solidColor({ label: t("Second color") }),
       label: text({ label: t("Label"), tip: t("Type scale bar label, leave blank to hide label") }),
       x: number({
         group: t("Position"),
@@ -1026,6 +1188,23 @@ export const stylesSchema = z.strictObject({
     })
   }),
   trade: z.strictObject({ attrs: z.strictObject({ opacity, filter }) }),
+  winds: z.strictObject({
+    attrs: z.strictObject({ opacity }),
+    options: z.strictObject({
+      display: flowDisplay,
+      colorBy: choice(WIND_COLORS, {
+        label: t("Color by"),
+        tip: t("Wet and dry colors, or a color for each force of the Beaufort scale")
+      }).default("humidity"),
+      wet: solidColor({ label: t("Wet") }),
+      dry: solidColor({ label: t("Dry") }),
+      shading: flag({ label: t("Shading") }).default(true),
+      storms: solidColor({ label: t("Storms") }).default("#5a3d8c"),
+      hurricanes: solidColor({ label: t("Hurricanes") }).default("#c0392b"),
+      calms: solidColor({ label: t("Calms") }).default("#f2d24b"),
+      ...flowOptions
+    })
+  }),
   vignette: z.strictObject({
     attrs: z.strictObject({ opacity, fill, mask, filter }),
     options: meta(

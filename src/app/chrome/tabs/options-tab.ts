@@ -22,21 +22,16 @@ import { isAutoBurgLimit } from "@/model/political/burgs-generator";
 import { Emblems } from "@/model/political/emblems-generator";
 import { Cultures } from "@/model/society/cultures-generator";
 import { EmblemRenderer } from "@/renderers/emblems/renderer";
-import {
-  applyPerformancePreset,
-  applyPerformanceSettings,
-  onPerformanceChange,
-  resolvePerformancePreset
-} from "@/renderers/performance";
+import { MapPerformance } from "@/renderers/performance";
 import { viewport } from "@/renderers/viewport/viewport";
 import { copyMapURL } from "@/services/url-params";
 import { confirmCleanupData } from "@/services/versioning";
 import { toggleAssistant } from "@/ui/assistant-bubble";
 import { Dialog } from "@/ui/dialog/dialog";
+import { Camera } from "@/ui/map/camera";
 import { applyZoomExtent, fitMapToScreen, setViewport } from "@/ui/map/canvas";
-import { constrainZoom, setMapZoom, setTranslateExtent, setZoomExtent } from "@/ui/map/zoom";
 import { bindPinIcons } from "@/ui/pin-icons";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { Catalog, sentences, t } from "@/utils/i18n";
 import { DEBUG_MODES, log } from "@/utils/logger";
 import { applyOption, ensureEl, findEl } from "@/utils/node-utils";
@@ -190,7 +185,7 @@ const OPTION_BINDINGS: Record<string, OptionBinding> = {
     parse: String,
     effect: changeEmblemShape
   }),
-  performancePreset: { read: o => resolvePerformancePreset(o.app.performance), update: applyPerformancePreset },
+  performancePreset: { read: () => MapPerformance.preset, update: name => MapPerformance.setPreset(name) },
   onloadBehavior: option({
     read: o => o.app.onLoad,
     write: (o, value) => (o.app.onLoad = value),
@@ -505,9 +500,9 @@ const TEMPLATE = /* html */ `
   <div class="optionsActions">
     <button
       id="configureWorld"
-      data-tip="${t("Open the World Configurator to set the map position on the globe and the world climate")}"
+      data-tip="${t("World Editor")}"
     >
-      ${t("Climate")}
+      ${t("World")}
     </button>
     <button
       id="setupLore"
@@ -536,7 +531,7 @@ ensureEl("optionsContent").innerHTML = TEMPLATE;
 ensureEl("dialogs").insertAdjacentHTML("beforeend", getAdvancedOptionsHTML());
 addListeners();
 loadVoices();
-onPerformanceChange(() => syncOption("performancePreset")); // the preset follows the fields, wherever they change
+MapPerformance.onChange(() => syncOption("performancePreset")); // the preset follows the fields, wherever they change
 
 function addListeners(): void {
   for (const root of [ensureEl("options"), ensureEl(ADVANCED_OPTIONS_ID)]) {
@@ -548,7 +543,7 @@ function addListeners(): void {
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
     if (target.id === "restoreDefaultMapSize") restoreDefaultMapSize();
-    else if (target.id === "configureWorld") Controllers.WorldConfigurator.open();
+    else if (target.id === "configureWorld") Controllers.WorldEditor.open();
     else if (target.id === "setupLore") Controllers.LoreEditor.open();
     else if (target.id === "optionsMapHistory") showSeedHistoryDialog();
     else if (target.id === "optionsCopySeed") copyMapURL();
@@ -716,7 +711,7 @@ function onMapSizeChange(): void {
 
   if (options.generation.graph.width > window.innerWidth || options.generation.graph.height > window.innerHeight) {
     const size = `${window.innerWidth} x ${window.innerHeight}`;
-    tip(t("Map size is larger than the window ({{size}}). It can affect performance", { size }), false, "warn", 4000);
+    toast(t("Map size is larger than the window ({{size}}). It can affect performance", { size }), "warn");
   }
 }
 
@@ -797,7 +792,7 @@ function changeUiSize(value: number): void {
 const maxUiSize = () => rn(Math.min(window.innerHeight / 465, window.innerWidth / 302), 1);
 
 function changeTooltipSize(value: number): void {
-  ensureEl("tooltip").style.fontSize = `calc(${value}px + 0.5vw)`;
+  document.documentElement.style.setProperty("--tooltip-size", `${value}px`);
 }
 
 /**
@@ -856,7 +851,7 @@ function changeZoomExtent(value: string): void {
   if (+minInput.value > +maxInput.value) [minInput.value, maxInput.value] = [maxInput.value, minInput.value];
 
   setZoomExtentPreference(Math.max(+minInput.value, 0.01), Math.min(+maxInput.value, 200));
-  setMapZoom(minmax(+value, 0.01, 200));
+  Camera.setScale(minmax(+value, 0.01, 200));
 }
 
 /**
@@ -883,7 +878,7 @@ function restoreDefaultZoomExtent(): void {
   Options.set(o => (o.app.zoomExtent.max = Options.getDefaultOptions().app.zoomExtent.max));
   optionInput("zoomExtentMax").value = String(options.app.zoomExtent.max);
   applyZoomExtent();
-  setMapZoom(options.app.zoomExtent.min);
+  Camera.setScale(options.app.zoomExtent.min);
 }
 
 /** The single writer of the zoom extent: one pair, normalised together and shown together */
@@ -891,8 +886,8 @@ function setZoomExtentPreference(min: number, max: number): void {
   Options.set(o => (o.app.zoomExtent = { min, max }));
   optionInput("zoomExtentMin").value = String(min);
   optionInput("zoomExtentMax").value = String(max);
-  setZoomExtent(min, max); // a hand-set floor stands until the next fit re-derives it
-  constrainZoom();
+  Camera.setScaleExtent(min, max); // a hand-set floor stands until the next fit re-derives it
+  Camera.constrain();
 }
 
 /** Let the user pan beyond the canvas edges, so a map can be inspected off-centre */
@@ -901,8 +896,8 @@ function toggleTranslateExtent(el: HTMLElement): void {
   el.dataset.on = String(+isOn);
 
   const { width, height } = options.map.graph;
-  if (isOn) setTranslateExtent(-width / 2, -height / 2, width * 1.5, height * 1.5);
-  else setTranslateExtent(0, 0, width, height);
+  if (isOn) Camera.setTranslateExtent(-width / 2, -height / 2, width * 1.5, height * 1.5);
+  else Camera.setTranslateExtent(0, 0, width, height);
 }
 
 /** Voices arrive asynchronously and some browsers report none at all, so poll briefly then give up */
@@ -983,6 +978,6 @@ export function restoreUi(): void {
   changeUiSize(ui.size ?? defaultUiSize());
 
   changeDialogsTheme(ui.themeColor, ui.transparency);
-  applyPerformanceSettings();
+  MapPerformance.apply();
   applyZoomExtent();
 }

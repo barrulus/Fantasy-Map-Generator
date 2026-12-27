@@ -62,6 +62,7 @@ Terms every `uk.json` string uses the same way. Rules for all catalogs are in
 | deity / believers             | божество / вірні          |                                                   |
 | folk / organized religion     | народна / організована релігія |                                          |
 | cult / heresy                 | культ / єресь             |                                                   |
+| frame / band / trim (map border) | Рамка / Смуга / Кант | |
 
 ## Politics, military, economy
 
@@ -127,3 +128,15 @@ Terms every `uk.json` string uses the same way. Rules for all catalogs are in
 | Azgaar Assistant               | Асистент Azgaar                    |
 | chat / provider / API key      | чат / провайдер / ключ API         |
 | view-only                      | лише перегляд                      |
+
+## Climate
+
+| English          | Translation      |
+| ---------------- | ---------------- |
+| Climate Editor   | Редактор клімату |
+| World Editor     | Редактор світу   |
+| prevailing winds | Переважні вітри  |
+| monsoon          | Мусон            |
+| gyre             | Кругообіг        |
+| anomaly          | Аномалія         |
+| wind force       | Сила вітру       |

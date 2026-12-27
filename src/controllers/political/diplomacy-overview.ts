@@ -20,10 +20,12 @@ import {
   renderEditorPagination,
   type TableView
 } from "@/ui/dialog/table";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 
 const dialogId = "diplomacyOverview" as const;
 const position = { my: "right top", at: "right-10 top+10", of: "svg" };
@@ -44,7 +46,8 @@ const columns: EditorColumn<State>[] = [
     permanent: true,
     sortBy: state => state.diplomacy?.[selectedDiplomacyId] ?? "",
     sortType: "alpha"
-  }
+  },
+  { key: "actions", width: "1.4em", permanent: true }
 ];
 
 const diplomacyTable = initEditorTable<State>({
@@ -61,10 +64,12 @@ const diplomacyTable = initEditorTable<State>({
 let selectedDiplomacyId = 0;
 const isEditing = (): boolean => Boolean(findEl("diplomacyEditor"));
 
-function open(): void {
+/** Open with the relations of the state, or of the one shown last */
+function open(stateId?: number): void {
   if (options.app.mode) return;
+  if (stateId) selectedDiplomacyId = stateId;
   if (pack.states.filter(s => s.i && !s.removed).length < 2) {
-    tip(t("There should be at least 2 states to edit the diplomacy"), false, "error");
+    toast(t("There should be at least 2 states to edit the diplomacy"), "error");
     return;
   }
   if (!selectedDiplomacyId || !pack.states[selectedDiplomacyId] || pack.states[selectedDiplomacyId].removed) {
@@ -83,7 +88,8 @@ function open(): void {
     title: t("Diplomacy Overview"),
     width: "fit-content",
     onClose: closeDiplomacyOverview,
-    position
+    position,
+    onRefresh: refreshDiplomacyOverview
   });
 }
 
@@ -214,7 +220,7 @@ function stateHighlightOn(event: Event): void {
   if (options.app.mode || !state) return;
   const d = select(Layers.get("states").find()).select(`#state${state}`).attr("d");
 
-  const path = select(Layers.get("debug").find())
+  const path = select(Layers.get("controls").find())
     .append("path")
     .attr("class", "highlight")
     .attr("d", d)
@@ -234,7 +240,7 @@ function stateHighlightOn(event: Event): void {
 }
 
 function stateHighlightOff(): void {
-  select(Layers.get("debug").find())
+  select(Layers.get("controls").find())
     .selectAll<SVGElement, unknown>(".highlight")
     .each(function () {
       select(this).transition().duration(1000).attr("opacity", 0).remove();
@@ -242,7 +248,7 @@ function stateHighlightOff(): void {
 }
 
 function selectStateOnMapClick(this: SVGElement, event: MouseEvent): void {
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   const cell = Pack.findCell(x, y);
   const stateId = cell === undefined ? 0 : pack.cells.state[cell];
   if (pack.states[stateId] && !pack.states[stateId].removed) selectState(stateId);
@@ -346,10 +352,10 @@ function exportCsv(): void {
 function closeDiplomacyOverview(): void {
   if (isEditing()) void Controllers.DiplomacyEditor.close();
   applyDefaultViewboxEvents();
-  clearMainTip();
+  StatusLine.unpin("diplomacy");
   const selected = ensureEl("diplomacyBodySection").querySelector("div.Self");
   if (selected) selected.classList.remove("Self");
-  select(Layers.get("debug").find()).selectAll(".highlight").remove();
+  select(Layers.get("controls").find()).selectAll(".highlight").remove();
   removeRelationsMark();
   Layers.draw("states");
   Dialog.destroy(dialogId);

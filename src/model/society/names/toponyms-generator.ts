@@ -17,9 +17,9 @@ import { PATTERNS } from "@/data/name-patterns";
 import { type EntityRef, MapEntities } from "@/model/map-entities";
 import type { Feature } from "@/model/physical/features-generator";
 import type { River } from "@/model/physical/river-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import type { Province } from "@/model/political/provinces-generator";
 import { States } from "@/model/political/states-generator";
+import type { Burg } from "@/types/burg";
 import type { Corpus, Meaning, NameBase, Named, Pattern, PlaceRef, PlaceType, Token } from "@/types/names";
 import { P, pickWeighted, ra, seeded } from "@/utils/probability-utils";
 import { Appropriation } from "./appropriation";
@@ -529,11 +529,13 @@ class ToponymsGenerator {
     return new Set([...this.stateNames(), ...provinces.filter(p => p.i && !p.removed).map(({ name }) => name)]);
   }
 
-  /** A colony's meaning after the land it was settled from, as in New Oswinfall, and its name in a culture's base.
-   * Nothing when the name is too long to keep "new" */
-  colonyOf(root: string, cultureId: number, after?: PlaceRef): Coined | undefined {
+  /** A colony's meaning after the land it was settled from, as in New Oswinfall, and its name in a culture's base;
+   * a land named in another culture's tongue is adapted. Nothing when the name is too long to keep "new" */
+  colonyOf(root: string, cultureId: number, after?: PlaceRef, rootCulture = cultureId): Coined | undefined {
     const baseId = pack.cultures[cultureId].base;
-    const meaning = withAfter({ pattern: "relative", tokens: ["new", `~${root}`], origin: baseId }, after);
+    const base = NameBases.find(baseId);
+    const token = base ? this.borrow(root, rootCulture, base) : (`~${root}` as const);
+    const meaning = withAfter({ pattern: "relative", tokens: ["new", token], origin: baseId }, after);
     const { name, whole } = Meanings.compose(meaning, baseId);
     return whole ? { name, meaning } : undefined;
   }

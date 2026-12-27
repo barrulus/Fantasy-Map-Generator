@@ -8,18 +8,18 @@ import { Transports } from "@/model/story/journeys/transports-generator";
 import { Layers } from "@/renderers/layers";
 import type { Journey, JourneyPoint, JourneySegment } from "@/types/journey";
 import { Dialog } from "@/ui/dialog/dialog";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
-import { createEl, ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { createEl, findEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 
 // On-map interaction modes for journey segments
 
 const OVERLAY_ID = "journeyOverlay";
-const ERROR_TIP_TIME = 8000;
-
-const warn = (message: string) => tip(message, true, "error", ERROR_TIP_TIME);
+const warn = (message: string) => toast(message, "error");
 
 const HINTS = {
   pick: t("Click a cell on the map to set the endpoint. Esc to cancel."),
@@ -167,8 +167,8 @@ export class JourneyPathEditor {
     document.removeEventListener("keydown", this.onKeyDown);
     if (next) document.addEventListener("keydown", this.onKeyDown);
 
-    if (next) tip(HINTS[next.kind], true);
-    else clearMainTip();
+    if (next) StatusLine.pin("journeyPath", HINTS[next.kind]);
+    else StatusLine.unpin("journeyPath");
 
     this.drawOverlays();
   }
@@ -188,7 +188,7 @@ export class JourneyPathEditor {
 
   /** Cell clicks belong to whichever mode is armed for them */
   private readonly onViewboxClick = (event: MouseEvent): void => {
-    const clicked = getClickedCell(event, event.currentTarget as Element);
+    const clicked = getClickedCell(event);
     if (!clicked) return;
     if (this.mode?.kind === "pick") this.pickCell(clicked);
     else if (this.mode?.kind === "draw") this.drawCell(clicked);
@@ -289,7 +289,7 @@ export class JourneyPathEditor {
     if (!seg) return;
     event.stopPropagation();
 
-    const clicked = getClickedCell(event, event.currentTarget as Element);
+    const clicked = getClickedCell(event);
     if (!clicked) return;
     const [x, y, cellId] = clicked;
 
@@ -407,7 +407,7 @@ export function recomputeSegment(seg: JourneySegment): void {
         problem: domainMismatchMessage(seg, domain) ?? result.warning
       })
     });
-  } else tip(result.warning, true, "warn", 8000);
+  } else toast(result.warning, "warn");
 }
 
 const CELL_KINDS: Record<CellKind, (cell: number) => string> = {
@@ -458,8 +458,8 @@ function terrainRejection(cellId: number, domain: TransportDomain, transport: st
 }
 
 /** Cell under the cursor, rounded to the map coordinates the path points store */
-function getClickedCell(event: MouseEvent, node: Element): ClickedCell | null {
-  const [pointerX, pointerY] = getPointer(event, node);
+function getClickedCell(event: MouseEvent): ClickedCell | null {
+  const [pointerX, pointerY] = getMapPoint(event);
   const x = rn(pointerX, 2);
   const y = rn(pointerY, 2);
   const cellId = Pack.findCell(x, y);
@@ -493,6 +493,6 @@ function getOverlay(): SVGGElement {
   if (existing) return existing;
 
   const overlay = createEl<SVGGElement>("g", OVERLAY_ID);
-  ensureEl("viewbox").append(overlay);
+  Layers.get("controls").getEl().after(overlay);
   return overlay;
 }

@@ -49,7 +49,7 @@ const columns: EditorColumn<Market>[] = [
     tip: sentences(t("Price, or its share of the base price"), t("Click to sort")),
     sortBy: market => market.goods[activeGoodId]?.price ?? 0
   },
-  { key: "actions", width: "1.4em", permanent: true, hidden: true }
+  { key: "actions", width: "1.4em", permanent: true }
 ];
 
 let activeGoodId = -1;
@@ -73,7 +73,8 @@ function open(goodId?: number, anchor = "#marketsOverview"): void {
   Dialog.open(dialogId, {
     title: t("Compare Prices"),
     position: { ...position, of: anchor },
-    onClose: closeComparePrices
+    onClose: closeComparePrices,
+    onRefresh: refreshComparePrices
   });
 }
 
@@ -111,13 +112,15 @@ function renderDialog(): void {
     activeGoodId = +ensureEl<HTMLSelectElement>("marketsGoodCompareSelect").value;
     comparePricesTable.reset();
   });
-  ensureEl("marketsGoodCompareRefresh").addEventListener("click", () => {
-    rebuildGoodSelect(); // a good may be gone
-    comparePricesTable.refresh();
-  });
+  ensureEl("marketsGoodCompareRefresh").addEventListener("click", refreshComparePrices);
   bindEconomyWiki("marketsGoodCompareWiki");
   ensureEl("marketsGoodComparePercentage").addEventListener("click", togglePercentageMode);
   ensureEl("marketsGoodCompareExport").addEventListener("click", downloadCsv);
+}
+
+function refreshComparePrices(): void {
+  rebuildGoodSelect(); // a good may be gone
+  comparePricesTable.refresh();
 }
 
 function closeComparePrices(): void {

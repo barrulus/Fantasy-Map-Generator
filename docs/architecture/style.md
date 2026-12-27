@@ -137,8 +137,8 @@ const strokeWidth = meta(z.number().min(0), {
 label and tip, a slider `range` and `step` for an unbounded number, `nullAs` (what an unset attr
 shows as), `hidden` for a stored value that is never edited (`transform`, defs `mask` references),
 `gate` on a nested object (the key that switches
-the rest of the section on) and `group` (a caption over a run of fields: **Stroke** › Color, Width,
-Dash array).
+the rest of the section on), `folded` on one whose card starts closed, and `group` (a caption over a
+run of fields: **Stroke** › Color, Width, Dash array).
 
 `StyleMeta` adds `effect`: the name of what the editor runs after the value changes, set on a field
 or on a whole node (the nearest wins). The schema is the one place that says which field does what;
@@ -177,16 +177,16 @@ StyleWriter.writeAttr(path); // set or remove the one attribute at [element, …
   stands in as the template.
 - **`write` skips `options`** — they are renderer inputs. Renderers read `styles.<element>.options`
   directly when they draw (`draw-grid` reads `styles.grid.options`, `draw-legend` the columns).
-- **`writeAttr` is the edit path.** The zoom (`invokeActiveZooming`) rewrites a few attrs on every
+- **`writeAttr` is the edit path.** The zoom (`Camera.settle`) rewrites a few attrs on every
   zoom step — the states halo `stroke-width` — so rewriting a whole layer after
   one edit would snap those back to the stored value. An edit writes exactly one attribute;
   `StyleWriter.write` of whole elements is the preset-apply and load path, and both are followed by
-  `invokeActiveZooming`.
+  `Camera.settle`.
 - **Defs resources are renderer-owned.** The vignette mask rect and the heightmap colour schemes
   are shaped from the store by their renderer's applier (`applyVignetteOptions`,
-  `HeightmapColorSchemes.ensure`), called after a wholesale `set`. The ocean pattern is not one: its
-  `<pattern>` lives in the ocean layer, so the tile image is an ordinary `data-group="pattern"`
-  element the store writes.
+  `HeightmapColorSchemes.ensure`), called after a wholesale `set`.
+- **A canvas layer has no element to write to**: its schema declares `effect: "draw"`, and its renderer
+  reads the store.
 
 ## Presets and persistence
 
@@ -195,10 +195,10 @@ and the style saved in a `.map` all use the schema; there is no second format.
 
 - **In the `.map`** the record is `JSON.stringify(styles)` at `data[48]`; `options.map.style.preset`
   keeps the preset _name_ the record was derived from. The name is config (it survives regeneration,
-  see [configuration.md](./configuration.md)); the record is map state. Load runs the auto-update
-  migrations over `data[48]`, `Styles.parse`s and `set`s it, draws the layers, `StyleWriter.write`s every
+  see [configuration.md](./configuration.md)); the record is map state. Load runs the map update
+  over `data[48]`, `Styles.parse`s and `set`s it, draws the layers, `StyleWriter.write`s every
   element and runs the defs appliers.
-- **System presets** are the fifteen names in `SYSTEM_PRESETS`: `default` ships in the bundle, the
+- **System presets** are the names in `SYSTEM_PRESETS`: `default` ships in the bundle, the
   rest are fetched from `public/styles/<name>.json`. `public/images/style-presets/<name>.avif` is each
   one's thumbnail for the gallery, rendered by `scripts/render-style-thumbnails.mjs`.
 - **Custom presets** live in `localStorage` under `fmg-style-<name>` (older ones under
@@ -212,7 +212,7 @@ rest. It reads no map state and shows no UI.
 
 `Controllers.StylePresetsEditor` (`src/controllers/style/style-preset.ts`) applies a preset to the map:
 
-1. `parsePreset` — a legacy selector-keyed file is converted, a store-shaped one is `Styles.parse`d;
+1. `StylesUpdate.readPreset` — a legacy selector-keyed file is converted, a store-shaped one is `Styles.parse`d;
    anything else is refused with a tip.
 2. `Styles.set`, then fill what the preset cannot know: label groups it lacks take the style of
    their type's fallback group, and `Burgs` / `Routes` / `Lakes` ensure every group of the map has a
@@ -227,8 +227,9 @@ downloads / uploads it as JSON; `−` removes a custom one. System names are pro
 
 ### Legacy
 
-`src/services/io/styles-legacy.ts` is the only code that understands the old shapes, and it is
-reached only from the load migrations (`auto-update.ts`) and `parsePreset`:
+`src/services/migrations/styles-update.ts` is the only code that understands the old shapes. The
+map update reaches it for a file's styles, the preset service for a preset (`StylesUpdate.readPreset`, which
+tells a preset of any version and returns it as current styles):
 
 - selector-keyed presets (`"#stateBorders": { … }`, `"#labels > #states"`) → `presetFromLegacy`
 - maps saved before the store was the source of truth → `stylesFromMap` harvests the SVG attributes,
@@ -347,8 +348,8 @@ runs), gives each card header a preview of its own rows by `style-editor/preview
 which cards the user folded for the session. The preview slot has a fixed height, so a header does not
 move with what it shows: one chip carries the card's fill and stroke together, a card that sets a font
 shows the map's own words in it, a colour scheme its ramp, a texture its image, an icon slot
-its icon, a grid its own pattern tile, and a card that sets no colour of its own is sampled in the
-theme's darkest tone at the card's opacity and width. A filter the card sets is applied to whatever the
+its icon, a grid its own pattern tile, a part of the frame its pattern or ornament, and a card that
+sets no colour of its own is sampled in the theme's darkest tone at the card's opacity and width. A filter the card sets is applied to whatever the
 preview draws and named in its tip, and a card whose gate is off is dimmed. A value written by a
 control's own dialog (a font, an icon) refreshes the previews too. Edits update the marks in place;
 nothing re-renders. There is no whole-element reset — selecting the preset again is that.
@@ -368,16 +369,16 @@ they share with the editor. A dialog a control opens registers itself, and `clos
 ### The rows that are not fields
 
 A handful of extras the editor appends by hand: the grid "Cell size" readout under `options.scale`,
-the vignette preset select (assigns a ready-made look into `styles.vignette` and re-renders), and
-`options.app.emblems.showAll` under emblems — an app preference, not style, but users look for it
-there.
+the vignette preset select, the frame preset gallery and the random frame button (each assigns a whole look into its
+element's styles and re-renders; `controllers/style/frames.ts` makes the random one), and
+`options.app.emblems.showAll` under emblems — an app preference, not style, but users look for it there.
 
 ### Invariants and lifecycle
 
 - **Every leaf has a control or is `hidden`** — `styles-schema.test.ts` walks the real schema with
   `styleMeta` and fails on a field with no known control kind, so a field cannot be added without UI.
 - **No label longer than 13 characters** — the column shows it on one line.
-- **Every preset parses** — the fifteen JSONs and the fixtures are validated in `styles.test.ts`.
+- **Every preset parses** — the shipped JSONs and the fixtures are validated in `styles.test.ts`.
 - **Build on open, destroy on close.** `open` renders into `#styleForm`; `close` (leaving the tab)
   empties it and destroys the controls' dialogs, the elements dialog and the gallery.
 

@@ -72,6 +72,7 @@ Terms every `zh.json` string uses the same way. Rules for all catalogs are in
 | deity / believers             | 神明 / 信徒             |                                                   |
 | folk / organized religion     | 民间信仰 / 有组织宗教   |                                                   |
 | cult / heresy                 | 教派 / 异端             |                                                   |
+| frame / band / trim (map border) | 边框 / 带饰 / 镶边 | |
 
 ## Politics, military, economy
 
@@ -141,3 +142,15 @@ Terms every `zh.json` string uses the same way. Rules for all catalogs are in
 | Azgaar Assistant               | Azgaar 助手                      |
 | chat / provider / API key      | 聊天 / 服务商 / API 密钥         |
 | view-only                      | 仅查看                           |
+
+## Climate
+
+| English          | Translation |
+| ---------------- | ----------- |
+| Climate Editor   | 气候编辑器       |
+| World Editor     | 世界编辑器       |
+| prevailing winds | 盛行风         |
+| monsoon          | 季风          |
+| gyre             | 环流          |
+| anomaly          | 气候异常        |
+| wind force       | 风力          |

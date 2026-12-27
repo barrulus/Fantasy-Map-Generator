@@ -5,6 +5,9 @@ import {
   type Era,
   WILDLANDS_DEVELOPMENT
 } from "@/data/development";
+import { eraName } from "@/data/id-labels";
+import { t } from "@/utils/i18n";
+import { rn } from "@/utils/number-utils";
 import type { Culture } from "./cultures-generator";
 
 const SMOOTHING = 2; // passes averaging each land cell with its neighbors, before the noise
@@ -25,7 +28,8 @@ class DevelopmentGenerator {
 
   /** Make development again from the cultures and land; custom levels are lost */
   generate(): void {
-    const { cells, cultures, biomes } = pack;
+    const { cells, cultures } = pack;
+    const biomes = options.map.biomes;
     const n = cells.i.length;
     const levels = cultures.map(culture => (culture && !culture.removed ? this.ofCulture(culture) : 0));
     const noise = this.getNoise();
@@ -58,6 +62,11 @@ class DevelopmentGenerator {
 
   getEra(level: number): string {
     return this.eras[this.getEraIndex(level)].name;
+  }
+
+  /** A level and its era as shown, as "34, Commercial Revolution" */
+  describe(level: number): string {
+    return rn(level) ? `${rn(level)}, ${eraName(this.getEra(rn(level)))}` : t("No development");
   }
 
   /** The people's average development by the id each cell holds, as `cells.state` */

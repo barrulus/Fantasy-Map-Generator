@@ -8,22 +8,26 @@ import { TradeTraffic } from "@/model/economy/trade-traffic";
 import { Grid } from "@/model/graph/grid-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { MapEntities } from "@/model/map-entities";
+import { Koppen } from "@/model/physical/climate/koppen";
 import { Development } from "@/model/society/development-generator";
 import { Notes } from "@/model/story/notes";
 import { convertTemperature, getCellPopulation, getFriendlyHeight, getFriendlyPrecipitation } from "@/model/units";
+import { ClimateDisplay } from "@/renderers/climate-display";
 import { goodBadge } from "@/renderers/draw-goods";
 import { Layers } from "@/renderers/layers";
 import { isDevelopmentOverlayShown } from "@/renderers/overlays/development-overlay";
 import type { Good } from "@/types/economy";
 import type { Point } from "@/types/global";
 import { developmentTip } from "@/ui/development-view";
+import { getDataTip } from "@/ui/hover-tooltip";
 import { highlightEmblemElement } from "@/ui/map/highlight";
 import { resolveTarget } from "@/ui/map/map-targets";
-import { showMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
 import { sentences, t } from "@/utils/i18n";
-import { addStyle, findEl, getPointer } from "@/utils/node-utils";
+import { addStyle, findEl } from "@/utils/node-utils";
 import { rn, si } from "@/utils/number-utils";
 import { escapeHtml } from "@/utils/string-utils";
+import { getMapPoint, getMapTarget } from "./map-pointer";
 
 // the hovered entity's notes, top right
 addStyle(
@@ -70,40 +74,17 @@ addStyle(
 `
 );
 
-/**
- * Get the composed path of a node (including shadow DOM and window)
- * @param {Node | Window} node - The starting node or window
- * @returns {Array<Node>} - The composed path as an array
- */
-const getComposedPath = (node: Node | Window): Array<Node | Window> => {
-  const { parentNode, host, defaultView } = node as Partial<Pick<Node, "parentNode"> & ShadowRoot & Document>;
-  const parent = parentNode || host || defaultView;
-  return parent ? [node, ...getComposedPath(parent)] : [node];
-};
-
-// Skip per-cell tooltip work while hovering inside the same cell/target. Pixel-by-pixel motion
-// within one cell yields identical results, so cache the (cellId | gridCellId | targetId) tuple
-// and short-circuit when unchanged.
-let lastHoverStateKey = "";
-
 export function handleMouseMove(event: MouseEvent | TouchEvent): void {
-  const node = event.currentTarget as SVGElement | null;
-  if (!node || !pack.cells?.p) return;
+  if (!pack.cells?.province) return; // not generated yet: the run pauses midway to load name bases
 
-  const point = getPointer(event, node);
+  const point = getMapPoint(event);
   const cellId = Pack.findCell(point[0], point[1]);
   if (cellId === undefined) return;
 
-  const gridCellId = Grid.findCell(point[0], point[1]);
-
-  const targetId = (event.target as Element | null)?.id ?? "";
-  const stateKey = `${cellId}|${gridCellId}|${targetId}`;
-  if (stateKey === lastHoverStateKey) return;
-  lastHoverStateKey = stateKey;
-
   showNotes(event);
-  if (findEl("tooltip")?.dataset.main) showMainTip();
-  else showMapTooltip(point, event, cellId, gridCellId);
+
+  const gridCellId = Grid.findCell(point[0], point[1]);
+  showMapTooltip(point, event, cellId, gridCellId);
 }
 
 let currentNoteId: string | null = null; // currently displayed note, to not rerender too often
@@ -112,7 +93,7 @@ let currentNoteId: string | null = null; // currently displayed note, to not rer
 export function showNotes(event: Event): void {
   if (findEl("notesEditor")) return;
 
-  const ref = resolveTarget(event.target instanceof Element ? event.target : null);
+  const ref = resolveTarget(getMapTarget(event));
   const id = ref && MapEntities.key(ref);
   const note = ref && Notes.get(ref);
 
@@ -149,24 +130,15 @@ function getPopulationTip(cellId: number): string {
   });
 }
 
-/** Show the tooltip for the hovered map element or, failing that, for the active layer */
+/** Describe the hovered map element in the status line, else the active layer's value in the cell */
 export function showMapTooltip(point: Point, event: Event, cellId: number, gridCellId: number): void {
-  tip(""); // clear tip
-
-  const target = event.target as SVGElement;
-  const path = (event.composedPath ? event.composedPath() : getComposedPath(target)) as HTMLElement[];
-  if (!path[path.length - 8]) return;
-
-  const group = path[path.length - 7].dataset?.layer ?? ""; // the hovered layer
-  const isLand = pack.cells.h[cellId] >= 20;
-
-  const elementTip = getElementTip({ group, target, event, path, cellId });
-  if (elementTip !== undefined) {
-    tip(elementTip);
-    return;
-  }
-
-  showLayerTip(point, cellId, gridCellId, isLand);
+  const target = (getMapTarget(event) ?? event.target) as SVGElement;
+  const isOnMap = Boolean(target.closest("#viewbox"));
+  const group = target.closest<SVGElement>("#viewbox [data-layer]")?.dataset.layer ?? ""; // the hovered layer
+  const tip =
+    getDataTip(target) ||
+    (isOnMap ? (getElementTip({ group, target, event, cellId }) ?? getCellTip(point, cellId, gridCellId)) : "");
+  StatusLine.readout(tip || "");
 }
 
 /** Add what a click on the element does; on a view-only map clicks open nothing, and an empty tip shows the layer's */
@@ -179,7 +151,6 @@ interface TipContext {
   group: string;
   target: SVGElement;
   event: Event;
-  path: HTMLElement[];
   cellId: number;
 }
 
@@ -187,7 +158,7 @@ interface TipContext {
  * Get the tooltip for the hovered element.
  * Returns undefined if the element is not interactive, so the layer tip is shown instead
  */
-function getElementTip({ group, target, event, path, cellId }: TipContext): string | undefined {
+function getElementTip({ group, target, event, cellId }: TipContext): string | undefined {
   const parent = target.parentNode as SVGElement;
   const burgElement = target.closest<SVGElement>("[data-label-type='burg'][data-id], [data-layer=burgIcons] [data-id]");
   if (burgElement) {
@@ -245,7 +216,7 @@ function getElementTip({ group, target, event, path, cellId }: TipContext): stri
   }
 
   if (group === "zones") {
-    const zoneId = Number(path[path.length - 8].dataset.id);
+    const zoneId = Number(target.closest<SVGElement>("[data-layer=zones] > *")?.dataset.id);
     const zone = pack.zones.find(zone => zone.i === zoneId);
     return zone?.name;
   }
@@ -399,43 +370,63 @@ function getGoodsTip(target: SVGElement, cellId: number): string | undefined {
   return undefined;
 }
 
-/** Show the value of the active data layer in the hovered cell */
-function showLayerTip(point: Point, cellId: number, gridCellId: number, isLand: boolean): void {
+/** The wind, what its shading marks and the sea current at the point while their layers are on, then the value of the data layer under them */
+function getCellTip(point: Point, cellId: number, gridCellId: number): string {
+  const [x, y] = point;
+  const isLand = pack.cells.h[cellId] >= 20;
+  const current = Layers.isOn("currents") && !isLand && ClimateDisplay.getCurrent(x, y);
+  const tips = [
+    Layers.isOn("winds") && `${t("Wind")}, ${ClimateDisplay.getPeriod()}: ${ClimateDisplay.getWind(x, y)}`,
+    Layers.isOn("winds") && styles.winds.options.shading && ClimateDisplay.getWindZones(x, y, cellId).join(", "),
+    current && `${current} (${ClimateDisplay.getPeriod()})`,
+    getLayerTip(point, cellId, gridCellId, isLand)
+  ].filter(tip => !!tip) as string[];
+  return tips.length ? sentences(...tips) : "";
+}
+
+/** The value of the active data layer in the hovered cell */
+function getLayerTip(point: Point, cellId: number, gridCellId: number, isLand: boolean): string | undefined {
   const { cells } = pack;
-  if (Layers.isOn("precipitation") && isLand)
-    return void tip(t("Annual Precipitation: {{value}}", { value: getFriendlyPrecipitation(cellId, pack, grid) }));
-  if (Layers.isOn("population")) return void tip(getPopulationTip(cellId));
-  if (Layers.isOn("temperature"))
-    return void tip(`${t("Temperature")}: ${convertTemperature(grid.cells.temp[gridCellId])}`);
-  if (isDevelopmentOverlayShown() && cells.development?.[cellId]) {
-    return void tip(developmentTip(cells.development[cellId]));
+  if (Layers.isOn("precipitation") && isLand) {
+    if (!ClimateDisplay.getMonth()) {
+      return t("Annual Precipitation: {{value}}", { value: getFriendlyPrecipitation(cellId, pack, grid) });
+    }
+    return `${t("Precipitation")}, ${ClimateDisplay.getPeriod()}: ${rn((ClimateDisplay.getCell(gridCellId).prec * 100) / 12)} mm`;
   }
-  if (Layers.isOn("biomes") && cells.biome[cellId]) {
+  if (Layers.isOn("population")) return getPopulationTip(cellId);
+  if (Layers.isOn("temperature")) {
+    return `${t("Temperature")}, ${ClimateDisplay.getPeriod()}: ${convertTemperature(ClimateDisplay.getCell(gridCellId).temp)}`;
+  }
+  if (isDevelopmentOverlayShown() && cells.development?.[cellId]) {
+    return developmentTip(cells.development[cellId]);
+  }
+  if (Layers.isOn("koppen") && isLand) return `${t("Climate")}: ${Koppen.getLabel(Koppen.getClass(cellId))}`;
+  if (Layers.isOn("biomes") && isLand) {
     const biomeId = cells.biome[cellId];
-    return void tip(`${t("Biome")}: ${escapeHtml(pack.biomes[biomeId].name)}`);
+    return `${t("Biome")}: ${escapeHtml(options.map.biomes[biomeId].name)}`;
   }
   if (Layers.isOn("religions") && cells.religion[cellId]) {
     const religionId = cells.religion[cellId];
     const religion = pack.religions[religionId];
     const name = religion.name;
-    if (religion.type === "Cult") return void tip(`${t("Cult")}: ${escapeHtml(name)}`);
-    if (religion.type === "Heresy") return void tip(`${t("Heresy")}: ${escapeHtml(name)}`);
-    if (religion.type === "Folk") return void tip(`${t("Folk religion")}: ${escapeHtml(name)}`);
-    return void tip(`${t("Organized religion")}: ${escapeHtml(name)}`);
+    if (religion.type === "Cult") return `${t("Cult")}: ${escapeHtml(name)}`;
+    if (religion.type === "Heresy") return `${t("Heresy")}: ${escapeHtml(name)}`;
+    if (religion.type === "Folk") return `${t("Folk religion")}: ${escapeHtml(name)}`;
+    return `${t("Organized religion")}: ${escapeHtml(name)}`;
   }
   if (cells.state[cellId] && (Layers.isOn("provinces") || Layers.isOn("states"))) {
     const stateId = cells.state[cellId];
     const provinceId = cells.province[cellId];
     const province = provinceId ? `${pack.provinces[provinceId].fullName}, ` : "";
-    return void tip(province + pack.states[stateId].fullName);
+    return province + pack.states[stateId].fullName;
   }
   if (Layers.isOn("cultures") && cells.culture[cellId]) {
     const cultureId = cells.culture[cellId];
     const culture = pack.cultures[cultureId];
     const ancestry = culture?.ancestry?.trim();
     const name = ancestry ? `${culture.name} (${ancestry})` : culture?.name || "";
-    return void tip(`${t("Culture")}: ${escapeHtml(name)}`);
+    return `${t("Culture")}: ${escapeHtml(name)}`;
   }
-  if (Layers.isOn("cells")) return void tip(`${t("Cell")}: ${cellId} (${t("Grid")}: ${gridCellId})`);
-  if (Layers.isOn("heightmap")) return void tip(`${t("Height")}: ${getFriendlyHeight(point, pack, grid)}`);
+  if (Layers.isOn("cells")) return `${t("Cell")}: ${cellId} (${t("Grid")}: ${gridCellId})`;
+  if (Layers.isOn("heightmap")) return `${t("Height")}: ${getFriendlyHeight(point, pack, grid)}`;
 }

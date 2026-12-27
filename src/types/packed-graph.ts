@@ -1,12 +1,10 @@
 import type { AddedLabel } from "@/model/annotations/added-labels";
 import type { Measurer } from "@/model/annotations/measurers-generator";
 import type { Route } from "@/model/economy/routes-generator";
-import type { Biome } from "@/model/physical/biomes-generator";
 import type { Feature } from "@/model/physical/features-generator";
 import type { Ice } from "@/model/physical/ice-generator";
 import type { ReliefIcon } from "@/model/physical/relief-generator";
 import type { River } from "@/model/physical/river-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import type { Province } from "@/model/political/provinces-generator";
 import type { State } from "@/model/political/states-generator";
 import type { Zone } from "@/model/political/zones-generator";
@@ -15,6 +13,7 @@ import type { Religion } from "@/model/society/religions-generator";
 import type { MapEvent } from "@/model/story/events";
 import type { Marker } from "@/model/story/markers-generator";
 import type { Deal, Market } from "@/types/economy";
+import type { Burg } from "./burg";
 import type { Journey } from "./journey";
 import type { Legend } from "./legend";
 
@@ -61,7 +60,6 @@ export interface PackedGraph {
   };
   rivers: River[];
   relief: ReliefIcon[];
-  biomes: Biome[];
   features: Feature[];
   burgs: Burg[];
   states: State[];

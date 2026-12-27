@@ -1,10 +1,12 @@
 import { quadtree } from "d3";
 import { CULTURE_TYPES, type CultureType, DEFAULT_CULTURE_TYPE } from "@/data/culture-types";
-import type { Label } from "@/model/annotations/labels-generator";
+import { KOPPEN_CODES } from "@/data/koppen";
 import { Routes } from "@/model/economy/routes-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import type { Point } from "@/model/graph/voronoi";
 import { AUTO_BURG_LIMIT } from "@/model/options/options-schema";
+import { Biomes } from "@/model/physical/biomes-generator";
+import { Koppen } from "@/model/physical/climate/koppen";
 import { NON_NAVIGABLE_LAKE_SUBTYPES } from "@/model/physical/features-generator";
 import type { River } from "@/model/physical/river-generator";
 import { Rivers } from "@/model/physical/river-generator";
@@ -15,15 +17,13 @@ import { Development } from "@/model/society/development-generator";
 import { Toponyms } from "@/model/society/names/toponyms-generator";
 import { Population } from "@/model/society/population-generator";
 import { Events } from "@/model/story/events";
-import { createSettlemakerPreview } from "@/services/previews/settlemaker-burg";
+import type { Burg } from "@/types/burg";
 import type { BurgGroup } from "@/types/burg-groups";
-import type { BurgProduction } from "@/types/economy";
-import type { Emblem } from "@/types/emblems";
 import type { IconSet } from "@/types/icons";
-import type { Meaning, Named } from "@/types/names";
+import type { Named } from "@/types/names";
 import { log } from "@/utils/logger";
-import { minmax, normalize, rn } from "@/utils/number-utils";
-import { each, gauss, P } from "@/utils/probability-utils";
+import { rn } from "@/utils/number-utils";
+import { gauss, P } from "@/utils/probability-utils";
 import { safeParseJSON } from "@/utils/string-utils";
 import { requireAdjustments, requireName, requireOneOf } from "@/utils/validation-utils";
 
@@ -33,50 +33,6 @@ const BUILDINGS = ["citadel", "plaza", "shanty", "temple", "walls"] as const;
 const BURG_PAINT = { fill: "#ffffff", stroke: "#3e3e4b" };
 
 export const isAutoBurgLimit = (): boolean => options.generation.burgs.limit === AUTO_BURG_LIMIT;
-
-export interface Burg {
-  cell: number;
-  x: number;
-  y: number;
-  i: number;
-  state?: number;
-  culture?: number;
-  name?: string;
-  meaning?: Meaning; // what the name says, kept apart from the name itself
-  feature?: number;
-  capital?: number;
-  lock?: boolean;
-  port?: number;
-  removed?: boolean;
-  population?: number;
-  type?: CultureType;
-  coa?: Emblem;
-  citadel?: number;
-  plaza?: number;
-  walls?: number;
-  shanty?: number;
-  temple?: number;
-  group?: string;
-  link?: string;
-  MFCG?: string;
-  settlementType?: string;
-  isLargePort?: boolean;
-  isRegionalCenter?: boolean;
-  basePopulation?: number;
-  flying?: number;
-  skyPort?: number;
-  altitude?: number;
-  tradeRole?: "hub" | "waystation";
-  tradeRoleManual?: boolean;
-  production?: BurgProduction; // units of each good made in the last production run
-  product?: number; // gross product from the last production run
-  treasury?: number; // cash balance from the last economy run
-  adjustments?: { name: string; value: number }[]; // income a day besides trade; negative for debts or upkeep. The user's, kept on regeneration
-  pollTaxPaid?: number; // poll tax paid to its state in the last economy run
-  label?: Label;
-  note?: string;
-  tags?: string[];
-}
 
 // Cultural spacing modifiers for settlement placement
 const CULTURE_SPACING_MODIFIERS: Record<string, number> = {
@@ -714,8 +670,8 @@ class BurgModule {
     const biome = cells.biome[cellId];
     const population = cells.pop[cellId];
     if (!cells.burg[cellId] || population <= 5) {
-      if (population < 5 && [1, 2, 3, 4].includes(biome)) return "Nomadic";
-      if (biome > 4 && biome < 10) return "Hunting";
+      if (population < 5 && Biomes.is(biome, "nomadic")) return "Nomadic";
+      if (Biomes.is(biome, "forest")) return "Hunting";
     }
 
     return DEFAULT_CULTURE_TYPE;
@@ -845,53 +801,49 @@ class BurgModule {
     return [rn(x0 + 0.95 * (xEdge - x0), 2), rn(y0 + 0.95 * (yEdge - y0), 2)];
   }
 
-  // Move a river burg off the river centerline onto a bank
+  // Move a river burg from the centreline onto the river-land edge, as far as its cell allows
   private shiftTowardsRiverBank(cellId: number, riversById: Map<number, River>): Point {
     const { cells } = pack;
     const [x, y] = cells.p[cellId];
-    const shift = Math.min(cells.fl[cellId] / 200, 0.6);
-
-    const tangent = this.getRiverTangent(cellId, riversById);
-    if (!tangent) {
+    const river = riversById.get(cells.r[cellId]);
+    const crossing = river && Rivers.getCrossing(river, cellId);
+    if (!crossing) {
       // No usable course (single-cell river, or cell missing from river path): nudge on axes
+      const shift = Math.min(cells.fl[cellId] / 200, 0.6);
       const xShifted = cellId % 2 ? x + shift : x - shift;
       const yShifted = cells.r[cellId] % 2 ? y + shift : y - shift;
       return this.withinCell(cellId, [rn(xShifted, 2), rn(yShifted, 2)]);
     }
 
-    // Perpendicular to the course
-    const [tx, ty] = tangent;
-    const length = Math.hypot(tx, ty);
+    const { point, flow, halfWidth } = crossing;
+    const length = Math.hypot(...flow);
+    const [nx, ny] = [-flow[1] / length, flow[0] / length];
+    const at = (d: number): Point => [rn(point[0] + nx * d, 2), rn(point[1] + ny * d, 2)];
+    const fits = (d: number) => Pack.findCell(...at(d)) === cellId;
+    if (!fits(0)) return [x, y]; // a moved anchor can lie outside the cell
+
     const side = cellId % 2 ? 1 : -1;
-    const xShifted = x + (-ty / length) * shift * side;
-    const yShifted = y + (tx / length) * shift * side;
-    return this.withinCell(cellId, [rn(xShifted, 2), rn(yShifted, 2)]);
+    if (fits(side * halfWidth)) return at(side * halfWidth);
+    if (fits(-side * halfWidth)) return at(-side * halfWidth);
+
+    // river wider than the cell: the cell edge closest to a bank
+    const reach = (d: number) => {
+      let [inside, outside] = [0, 1];
+      for (let i = 0; i < 10; i++) {
+        const mid = (inside + outside) / 2;
+        if (fits(d * mid)) inside = mid;
+        else outside = mid;
+      }
+      return d * inside;
+    };
+    const [near, far] = [reach(side * halfWidth), reach(-side * halfWidth)];
+    return at(Math.abs(far) > Math.abs(near) ? far : near);
   }
 
   // a shift past the edge of a tiny cell would put the burg in its neighbor: it stays at the centre then
   private withinCell(cellId: number, point: Point): Point {
     const [x, y] = pack.cells.p[cellId];
     return Pack.findCell(...point) === cellId ? point : [x, y];
-  }
-
-  // Local river course direction at a cell
-  private getRiverTangent(cellId: number, riversById: Map<number, River>): Point | null {
-    const { cells } = pack;
-    const river = riversById.get(cells.r[cellId]);
-    if (!river) return null;
-
-    const idx = river.cells.indexOf(cellId);
-    if (idx === -1) return null;
-
-    const prevCell = river.cells[idx - 1];
-    const nextCell = river.cells[idx + 1];
-    const from = prevCell !== undefined && prevCell >= 0 ? cells.p[prevCell] : cells.p[cellId];
-    const to = nextCell !== undefined && nextCell >= 0 ? cells.p[nextCell] : cells.p[cellId];
-
-    const tx = to[0] - from[0];
-    const ty = to[1] - from[1];
-    if (tx === 0 && ty === 0) return null;
-    return [tx, ty];
   }
 
   definePopulation(burg: Burg) {
@@ -1078,6 +1030,7 @@ class BurgModule {
       },
       {
         name: "fort",
+        preview: "settlemaker",
         active: true,
         features: { citadel: true, walls: false, plaza: false, port: false },
         order: 6,
@@ -1085,6 +1038,7 @@ class BurgModule {
       },
       {
         name: "monastery",
+        preview: "settlemaker",
         active: true,
         features: { temple: true, walls: false, plaza: false, port: false },
         order: 5,
@@ -1092,19 +1046,21 @@ class BurgModule {
       },
       {
         name: "caravanserai",
+        preview: "settlemaker",
         active: true,
         features: { port: false, plaza: true },
         order: 4,
         max: 0.8,
-        biomes: [1, 2, 3]
+        koppen: ["BWh", "BWk", "BSh"]
       },
       {
         name: "trading_post",
+        preview: "settlemaker",
         active: true,
         order: 3,
         features: { plaza: true },
         max: 0.8,
-        biomes: [5, 6, 7, 8, 9, 10, 11, 12]
+        koppen: KOPPEN_CODES.filter(code => !code.startsWith("B"))
       },
       {
         name: "village",
@@ -1220,8 +1176,8 @@ class BurgModule {
         if (!isFit) continue;
       }
 
-      if (group.biomes) {
-        const isFit = group.biomes.includes(pack.cells.biome[burg.cell]);
+      if (group.koppen) {
+        const isFit = group.koppen.includes(Koppen.getClass(burg.cell));
         if (!isFit) continue;
       }
 
@@ -1297,192 +1253,6 @@ class BurgModule {
       );
     log.timeEnd("specifyBurgs");
     Toponyms.nameBurgs(pack.burgs, roll);
-  }
-
-  private createWatabouCityLinks(burg: Burg) {
-    const cells = pack.cells;
-    const { i, name, population: burgPopulation, cell } = burg;
-    const burgSeed = burg.MFCG || options.map.seed + String(burg.i).padStart(4, "0");
-
-    const sizeRaw =
-      2.13 *
-      ((burgPopulation! * options.map.units.population.scale) / options.map.units.population.urbanization.density) **
-        0.385;
-    const size = minmax(Math.ceil(sizeRaw), 6, 100);
-    const population = rn(
-      burgPopulation! * options.map.units.population.scale * options.map.units.population.urbanization.rate
-    );
-
-    const coast = Number(Boolean(burg.port && cells.haven[cell])); // a river port inland has no coast
-    const river = Number(Boolean(cells.r[cell]));
-    const sea = (() => {
-      if (!coast) return null;
-
-      // calculate see direction: 0 = east, 0.5 = north, 1 = west, 1.5 = south
-      const [x1, y1] = cells.p[cell];
-      const [x2, y2] = cells.p[cells.haven[cell]];
-      const deg = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
-
-      if (deg <= 0) return rn(normalize(Math.abs(deg), 0, 180), 2);
-      return rn(2 - normalize(deg, 0, 180), 2);
-    })();
-
-    const arableBiomes = cells.r[cell] ? [1, 2, 3, 4, 5, 6, 7, 8] : [5, 6, 7, 8];
-    const farms = +arableBiomes.includes(cells.biome[cell]);
-
-    const citadel = Number(burg.citadel ?? 0);
-    const urban_castle = Number(citadel && each(2)(i as number));
-
-    const hub = Number(Routes.isCrossroad(cell));
-    const walls = Number(burg.walls ?? 0);
-    const plaza = Number(burg.plaza ?? 0);
-    const temple = Number(burg.temple ?? 0);
-    const shantytown = Number(burg.shanty ?? 0);
-
-    const style = "natural";
-
-    const url = new URL("https://watabou.github.io/city-generator/");
-    url.search = new URLSearchParams({
-      name: name || "",
-      population: population.toString(),
-      size: size.toString(),
-      seed: burgSeed,
-      river: river.toString(),
-      coast: coast.toString(),
-      farms: farms.toString(),
-      citadel: citadel.toString(),
-      urban_castle: urban_castle.toString(),
-      hub: hub.toString(),
-      plaza: plaza.toString(),
-      greens: plaza ? "1" : "0",
-      temple: temple.toString(),
-      walls: walls.toString(),
-      shantytown: shantytown.toString(),
-      style
-    }).toString();
-    if (sea) url.searchParams.append("sea", sea.toString());
-
-    const link = url.toString();
-    return { link, preview: `${link}&preview=1` };
-  }
-
-  private createWatabouVillageLinks(burg: Burg) {
-    const { cells, features } = pack;
-    const { i, population, cell } = burg;
-
-    const burgSeed = options.map.seed + String(i).padStart(4, "0");
-    const pop = rn(population! * options.map.units.population.scale * options.map.units.population.urbanization.rate);
-    const tags = [];
-
-    if (cells.r[cell] && cells.haven[cell]) tags.push("estuary");
-    else if (cells.haven[cell] && features[cells.f[cell]].cells === 1) tags.push("island,district");
-    else if (burg.port && cells.haven[cell]) tags.push("coast");
-    else if (cells.conf[cell]) tags.push("confluence");
-    else if (cells.r[cell]) tags.push("river");
-    else if (pop < 200 && each(4)(cell)) tags.push("pond");
-
-    const connectivityRate = Routes.getConnectivityRate(cell);
-    tags.push(connectivityRate > 1 ? "highway" : connectivityRate === 1 ? "dead end" : "isolated");
-
-    const biome = cells.biome[cell];
-    const arableBiomes = cells.r[cell] ? [1, 2, 3, 4, 5, 6, 7, 8] : [5, 6, 7, 8];
-    if (!arableBiomes.includes(biome)) tags.push("uncultivated");
-    else if (each(6)(cell)) tags.push("farmland");
-
-    const temp = grid.cells.temp[cells.g[cell]];
-    if (temp <= 0 || temp > 28 || (temp > 25 && each(3)(cell))) tags.push("no orchards");
-
-    if (!burg.plaza) tags.push("no square");
-    if (burg.walls) tags.push("palisade");
-
-    if (pop < 100) tags.push("sparse");
-    else if (pop > 300) tags.push("dense");
-
-    const width = (() => {
-      if (pop > 1500) return 1600;
-      if (pop > 1000) return 1400;
-      if (pop > 500) return 1000;
-      if (pop > 200) return 800;
-      if (pop > 100) return 600;
-      return 400;
-    })();
-    const height = rn(width / 2.05);
-
-    const style = (() => {
-      if ([1, 2].includes(biome)) return "sand";
-      if (temp <= 5 || [9, 10, 11].includes(biome)) return "snow";
-      return "default";
-    })();
-
-    const url = new URL("https://watabou.github.io/village-generator/");
-    url.search = new URLSearchParams({
-      pop: pop.toString(),
-      name: burg.name || "",
-      seed: burgSeed,
-      width: width.toString(),
-      height: height.toString(),
-      style,
-      tags: tags.join(",")
-    }).toString();
-
-    const link = url.toString();
-    return { link, preview: `${link}&preview=1` };
-  }
-
-  private createWatabouDwellingLinks(burg: Burg) {
-    const burgSeed = options.map.seed + String(burg.i).padStart(4, "0");
-    const pop = rn(
-      burg.population! * options.map.units.population.scale * options.map.units.population.urbanization.rate
-    );
-
-    const tags = (() => {
-      if (pop > 200) return ["large", "tall"];
-      if (pop > 100) return ["large"];
-      if (pop > 50) return ["tall"];
-      if (pop > 20) return ["low"];
-      return ["small"];
-    })();
-
-    const url = new URL("https://watabou.github.io/dwellings/");
-    url.search = new URLSearchParams({
-      pop: pop.toString(),
-      name: "",
-      seed: burgSeed,
-      tags: tags.join(",")
-    }).toString();
-
-    const link = url.toString();
-    return { link, preview: `${link}&preview=1` };
-  }
-
-  async getPreview(burg: Burg): Promise<{ link: string | null; preview: string | null; error?: string }> {
-    const previewGeneratorsMap: Record<
-      string,
-      (
-        burg: Burg
-      ) => { link: string | null; preview: string | null } | Promise<{ link: string | null; preview: string | null }>
-    > = {
-      "watabou-city": (burg: Burg) => this.createWatabouCityLinks(burg),
-      "watabou-village": (burg: Burg) => this.createWatabouVillageLinks(burg),
-      "watabou-dwelling": (burg: Burg) => this.createWatabouDwellingLinks(burg),
-      settlemaker: createSettlemakerPreview
-    };
-    if (burg.link) return { link: burg.link, preview: burg.link };
-
-    const group = options.map.burgs.groups.find(group => group.name === burg.group);
-    if (!group?.preview || !previewGeneratorsMap[group.preview]) return { link: null, preview: null };
-
-    try {
-      return await previewGeneratorsMap[group.preview](burg);
-    } catch (error) {
-      // Never throw into the editor: a broken preview must not take the dialog down.
-      log.error("Failed to build burg preview", error);
-      return {
-        link: null,
-        preview: null,
-        error: error instanceof Error ? error.message : "Cannot create this burg preview"
-      };
-    }
   }
 
   add(x: number, y: number, settings?: { flying?: boolean; altitude?: number }): number {
@@ -1702,7 +1472,13 @@ class BurgModule {
     for (const { i } of burgs) this.regenerateName(i);
   }
 
-  /** Set a burg's population as shown in the Burg Editor, in people */
+  /** The population in people, as shown in the Burg Editor */
+  getPeople({ population = 0 }: Burg): number {
+    const { scale, urbanization } = options.map.units.population;
+    return rn(population * scale * urbanization.rate);
+  }
+
+  /** Set a burg's population in people */
   setPopulation(burgId: number, people: number): void {
     const burg = this.living(burgId);
     const { scale, urbanization } = options.map.units.population;

@@ -79,6 +79,7 @@ Features represent separate locked areas like islands, lakes and oceans.
 - - `name`: `string` - generated for every feature. Islands are named in the base of the culture on their first land cell and lakes on a shore cell; see [semantic names](../domain/semantic-names.md). Oceans belong to no culture: their meaning is a describing word or the map side they lie on, said in Human Generic (_Misty_, _West_); the subtype noun is shown separately. Any feature can be renamed in the Features Overview. Empty shows as _Unnamed_
 - - `note`: `string` - optional. The user's note (legend) about the feature, as html. Removed with it
 - - `meaning`: `object` - what an island's or a lake's name says. Optional. See [Name meanings](#name-meanings)
+- - `flux`, `evaporation`: `number` - a lake's water supply and its evaporation, in `prec` units (100 mm a year) summed over cells. The supply is the rain on the lake and the runoff of its shores and inlets: rain less what land evaporates (Fu's form of the Budyko curve), so dry land feeds a lake little while its rivers, which carry all the rain, stay as they are. A lake gets an outlet when its supply exceeds evaporation and it is not in a deep depression; without one it is `salt`, or `dry` when evaporation is over 4 times the supply. Lakes only
 - - `coastline`: `object` - optional. The feature's own coastline settings (same shape as `options.map.coastline`), set in the Coastline Editor; the map-level settings no longer apply to it. Islands and lakes only
 
 ## Specific cells data
@@ -90,8 +91,8 @@ World data is mainly stored in typed arrays within `cells` object in both `grid`
 - `grid.cells.h`: `number[]` - cells elevation in `[0, 100]` range, where `20` is the minimal land elevation. `Uint8Array`
 - `grid.cells.f`: `number[]` - indexes of feature. `Uint16Array` or `Uint32Array` (depending on cells number)
 - `grid.cells.t`: `number[]` - [distance field](https://prideout.net/blog/distance_fields/) from water level. `1, 2, ...` - land cells, `-1, -2, ...` - water cells, `0` - unmarked cell. `Uint8Array`
-- `grid.cells.temp`: `number[]` - cells temperature in Celsius. `Uint8Array`
-- `grid.cells.prec`: `number[]` - cells precipitation in unspecified scale. `Uint8Array`
+- `grid.cells.temp`: `number[]` - cells annual mean temperature in Celsius. `Int8Array`
+- `grid.cells.prec`: `number[]` - cells annual precipitation in units of 100 mm. `Uint8Array`. The climate of a date, winds and currents are not stored: `Climate` derives them from `options.map.climate`, see [climate](../prd/climate.md)
 
 ### Pack object
 
@@ -134,7 +135,7 @@ Cultures (races, language zones) data is stored as an array of objects with stri
 - `shield`: `string` - shield type. Used for emblems rendering
 - `center`: `number` - cell id of culture center (initial cell)
 - `code`: `string` - culture name abbreviation. Used to render cultures tree
-- `color`: `string` - culture color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`, or `url(#hatch7-c0392b)` for one drawn in a color)
+- `color`: `string` - color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`)
 - `expansionism`: `number` - culture growth multiplier. Used mainly during cultures generation to spread cultures not uniformly
 - `development`: `number` - technological development at the culture center, 1–100, before its type's adjustment. Set from the predefined culture; `33` when none
 - `type`: `string` - culture type, see [culture types](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Culture-types)
@@ -196,7 +197,7 @@ States (countries) data is stored as an array of objects with strict element ord
 - `form`: `string` - state form type. Available types are `Monarchy`, `Republic`, `Theocracy`, `Union`, and `Anarchy`
 - `formName`: `string` - string form name, used to get state `fullName`
 - `fullName`: `string` - full state name. Combination of the proper name and state `formName`
-- `color`: `string` - state color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`, or `url(#hatch7-c0392b)` for one drawn in a color)
+- `color`: `string` - color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`)
 - `center`: `number` - cell id of state center (initial cell)
 - `pole`: `number[]` - state pole of inaccessibility (visual center) coordinates, see [the concept description](https://blog.mapbox.com/a-new-algorithm-for-finding-a-visual-center-of-a-polygon-7c77e6492fbc?gi=6bd4fcb9ecc1)
 - `culture`: `number` - state culture id (equals to initial cell culture)
@@ -211,6 +212,7 @@ States (countries) data is stored as an array of objects with strict element ord
 - `provinces`: `number[]` - ids of state provinces
 - `diplomacy`: `string[]` - relation to each state by its id: `Ally`, `Friendly`, `Neutral`, `Suspicion`, `Enemy` (at war), `Unknown`, `Rival`, `Vassal` (of that state) or `Suzerain` (to that state); both sides hold the same relation except a vassal pair. 'x' for self and neutrals. Wars, alliances and vassalages are kept as [events](#events)
 - `alert`: `number` - state war alert, 0.1–5, set with the forms (`States.defineAlert`) from realized expansionism and relations; its forces and default military spending scale with it. See [military forces page](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Military-Forces)
+- `upkeep`: `number` - optional, 0–1, the army upkeep the user fixed (`Military.setUpkeep`); it replaces the computed one (`Military.getComputedUpkeep`) wherever upkeep counts
 - `military`: `Regiment[]` - list of state regiments, see [military forces page](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Military-Forces)
 - `label`: `Label` - optional state-label data. If absent, the renderer derives the text, path, and relative size from the State data and label mode
 - `coa`: `object` - heraldic emblem in [Armoria's COA format](https://github.com/Azgaar/armoria-api#readme), or picture emblem `{ icon: string, shield?: string }` referring to an icon in the library. Both forms may have optional `size`, `x` and `y` fields for map placement. A picture emblem can be clipped to a shield, but cannot be edited as heraldry in Armoria
@@ -253,7 +255,7 @@ Provinces data is stored as an array of objects with strict element order. Eleme
 - `name`: `string` - short (proper) form of the province name
 - `formName`: `string` - string form name, used to get province `fullName`
 - `fullName`: `string` - full state name. Combination of the proper name and province `formName`
-- `color`: `string` - province color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`, or `url(#hatch7-c0392b)` for one drawn in a color)
+- `color`: `string` - color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`)
 - `center`: `number` - cell id of province center (initial cell)
 - `pole`: `number[]` - province pole of inaccessibility (visual center) coordinates, see [the concept description](https://blog.mapbox.com/a-new-algorithm-for-finding-a-visual-center-of-a-polygon-7c77e6492fbc?gi=6bd4fcb9ecc1)
 - `area`: `number` - province area in pixels
@@ -278,7 +280,7 @@ Religions data is stored as an array of objects with strict element order. Eleme
 - `type`: `string` - religion type. Available types are `Folk`, `Organized`, `Heresy` and `Cult`
 - `form`: `string` - religion form
 - `deity`: `string` - religion supreme deity if any
-- `color`: `string` - religion color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`, or `url(#hatch7-c0392b)` for one drawn in a color)
+- `color`: `string` - color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`)
 - `code`: `string` - religion name abbreviation. Used to render religions tree
 - `origins`: `number[]` - ids of ancestor religions. `[0]` if religion doesn't have an ancestor. Used to render religions tree. The first array member is main link, other - supporting out-of-tree links
 - `center`: `number` - cell id of religion center (initial cell)
@@ -313,7 +315,7 @@ Rivers data is stored as an unordered array of objects (so element id is _not_ t
 - `sourceWidth`: `number` - additional width added to river source on rendering. Used to make lake outlets start with some width depending on flux. Can be also used to manually create channels
 - `note`: `string` - optional. The user's note (legend) about the river, as html. Removed with it
 - `meaning`: `object` - what the name says. Optional. See [Name meanings](#name-meanings)
-- `lock`: `boolean` - `true` if river is locked: regeneration (Regenerate rivers, a World Configurator change, a
+- `lock`: `boolean` - `true` if river is locked: regeneration (Regenerate rivers, a Climate Editor change, a
   Risk heightmap edit with erosion) keeps its course and data and generates the other rivers around it. Optional
 
 ## Markers
@@ -454,10 +456,11 @@ Zones data is stored as an array of objects with `i` not necessary equal to the 
 - `i`: `number` - zone id. Please note the element with id `0` is a fully valid zone, not a placeholder
 - `name`: `string` - zone description
 - `type`: `string` - zone type
-- `color`: `string` - link to hatching pattern (e.g. `url(#hatch7)`, or `url(#hatch7-c0392b)` for one drawn in a color) or color in hex (e.g. `#45ff12`)
+- `color`: `string` - color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`)
 - `cells`: `number[]` - array of zone cells
 - `lock`: `boolean` - `true` if zone is locked (not affected by regeneration). Optional
 - `hidden`: `boolean` - `true` if zone is hidden (not displayed). Optional
+- `impassable`: `boolean` - `true` if routes and land journeys go around the zone's cells. Optional
 - `note`: `string` - optional. The user's note (legend) about the zone, as html. Removed with it
 
 ## Ice
@@ -516,11 +519,11 @@ Goods (tradable resources and products) are stored in `options.map.goods: Good[]
 - `deposits`: `[number, number]` - deposits on the map, min and max (whole numbers), for goods with a `distribution`. The same on any map size; a deposit's yield scales with the map's cells instead. Optional
 - `depositYield`: `number` - multiplier on each deposit's output, to its cell and to a burg working it. Absent = 1. Optional
 - `clustering`: `number` - chance, 0–1, a deposit lands beside the previous one of its good: 0 scatters them, 1 keeps them in one patch. Absent = `DEFAULT_CLUSTERING` (0.5). Optional
-- `distribution`: `string` - JS expression evaluated per cell to decide where the raw good is placed (see [Goods spread functions](../wiki/Goods-spread-functions.md)). Optional
-- `biomeOutput`: `Record<biomeId, number>` - units produced per rural population point per production cycle, per biome. Optional
+- `distribution`: `string` - JS expression evaluated per cell to decide where the raw good is placed (see [Deposits and distributions](../wiki/Economy.md#deposits-and-distributions)). Optional
+- `koppenOutput`: `Record<KoppenClass, number>` - units produced per rural population point per production cycle, by the [Köppen class](../prd/climate.md#köppen-classification) of the cell. Optional. Before v1.163.0 `biomeOutput`, by biome id
 - `recipes`: `Record<goodId, number>[]` - array of alternative recipes; each maps input good id → units consumed per 1 unit of output. Optional
 - `development`: `number` - the least cell development, 1–100, needed to produce the good, raw or made. Optional: absent is no tier
-- `multipliers`: `object` - per-dimension production scalars, each an optional `Record<id, number>`: `cultureType`, `culture`, `state`, `religion`, `biome`, `zone`. Absent or `1` = no effect, `0` = fully suppressed; active factors combine multiplicatively. Only the map-independent `cultureType` is present in `GOODS_DATA`; the rest are set per map via the editor. Optional
+- `multipliers`: `object` - per-dimension production scalars, each an optional `Record<id, number>`: `cultureType`, `culture`, `state`, `religion`, `koppen` (by Köppen class), `biome`, `zone`. Absent or `1` = no effect, `0` = fully suppressed; active factors combine multiplicatively. Only the map-independent `cultureType` is present in `GOODS_DATA`; the rest are set per map via the editor. Optional
 - `demandCoverage`: `Record<category, number>` - how much one unit of the good covers each demand category (`food`, `utilities`, `construction`, `military`, `luxury`). Optional
 - `note`: `string` - optional. The user's note (legend) about the good, as html. Removed with it
 
@@ -539,20 +542,22 @@ Markets (regional economic hubs) are stored in `pack.markets: Market[]`. Note th
 
 ## Biomes
 
-Biome definitions are stored in `pack.biomes: Biome[]`, where `i` equals the array index. Cells refer to a biome through `pack.cells.biome`. Object structure:
+Biomes are stored in `options.map.biomes`, a [definition set](./configuration.md#the-definition-sets): a list where `i` equals the array index. Cells refer to a biome through `pack.cells.biome`. Object structure:
 
 - `i`: `number` - biome id, always equal to the array index
 - `name`: `string` - biome name
-- `color`: `string` - biome color in hex (e.g. `#45ff12`) or link to a hatching pattern (e.g. `url(#hatch7)`, or `url(#hatch7-c0392b)` for one drawn in a color)
+- `color`: `string` - color in hex (e.g. `#45ff12`) or link to hatching pattern (e.g. `url(#hatch7)`)
 - `cost`: `number` - non-negative movement cost used during culture, state and religion growth
 - `habitability`: `number` - non-negative suitability value; `0` means uninhabitable
 - `development`: `number` - points the biome adds to its people's development: `2` temperate deciduous forest to `-8` glacier, `0` custom. See [development](../domain/development.md)
 - `icons`: `Record<string, { weight: number; size?: number }>` - the relief pool: lowland relief entries in insertion order, each with a positive weight and an optional positive `size`, a multiplier of the pool's icon size (absent is 1). A key is a relief type (`dune`) or an icon reference (`custom-1a2b3c4d`). Before v1.154.0 a list of repeated entries
 - `iconsDensity`: `number` - how packed the biome's lowland relief is. An integer from `0` (none) to `250`
-- `removed`: `boolean` - optional marker for a removed custom biome
+- `types`: `string[]` - optional. What the biome is to what depends on it, any of `water`, `desert`, `forest`, `wetland`, `ice`, `nomadic`; absent is plain land. A `water` biome is given to cells under the sea level, the others to land. Nothing reads a biome by its id or name: readers ask `Biomes.is(biomeId, type)`, and what follows the climate asks the Köppen class instead
+- `removed`: `boolean` - optional marker for a removed biome
 - `note`: `string` - optional. The user's note (legend) about the biome, as html. Removed with it
+- `rules`: `object[]` - optional. The land the biome is given at generation, by any of the rules; a biome without rules is only painted. A rule holds when all it names holds: `koppen`, a list of [Köppen classes](../prd/climate.md#köppen-classification); `height`, `temp` (°C of the year) and `prec` (mm a year), each `[min, max]` with `null` for an open bound; `water`, any of `ocean`, `lake` (the cell is in it or beside it) and `river` (it flows through the cell). A rule keeps only what it asks for. Land takes the biome of the rule that asks the most of those it meets, the later one of equals, and the first land biome when it meets none; water takes a `water` biome the same way. `Biomes.setRules(biomeId, rules)` edits them
 
-The temperature and moisture lookup matrix used to assign default biome ids is generator configuration, not map state. Cell count, area and population statistics are calculated on demand and are not stored on biome objects.
+Cell count, area and population statistics are calculated on demand and are not stored on biome objects.
 
 ## Deals
 

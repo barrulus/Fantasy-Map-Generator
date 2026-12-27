@@ -1,32 +1,16 @@
-import {
-  axisLeft,
-  axisTop,
-  create,
-  extent,
-  max,
-  mean,
-  min,
-  range,
-  rollups,
-  type SeriesPoint,
-  scaleBand,
-  scaleLinear,
-  stack,
-  stackOffsetDiverging,
-  stackOffsetExpand,
-  stackOrderNone,
-  sum
-} from "d3";
+import { axisLeft, axisTop, create, extent, max, mean, min, scaleBand, scaleLinear, sum } from "d3";
+import { KOPPEN_CLASSES, KOPPEN_CODES } from "@/data/koppen";
 import { Goods } from "@/model/economy/goods-generator";
 import { Markets } from "@/model/economy/markets-generator";
 import { Output } from "@/model/economy/output";
 import { Production } from "@/model/economy/production-generator";
 import { mapHistory } from "@/model/map-history";
+import { Koppen } from "@/model/physical/climate/koppen";
 import { convertTemperature, formatPrice, getArea, getAreaUnit, getHeight, getPrecipitation } from "@/model/units";
 import { Csv } from "@/services/io/csv";
 import { getFileName } from "@/services/io/file-name";
 import { Dialog } from "@/ui/dialog/dialog";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { downloadFile } from "@/utils/file-utils";
 import { isWater } from "@/utils/height-utils";
 import { t } from "@/utils/i18n";
@@ -61,20 +45,30 @@ interface Contribution {
   good?: number;
 }
 
+type ChartType = "stackedBar" | "normalizedStackedBar";
+type SortMode = "value" | "name" | "natural";
+
 interface ChartOptions {
   id: number;
   entity: string;
   plotBy: string;
   groupBy: string;
-  sorting: string;
-  type: string;
+  sorting: SortMode;
+  groupSorting: SortMode;
+  type: ChartType;
   excludeNeutral: boolean;
 }
 
-interface ChartDatum {
+export interface ChartDatum {
   name: string;
   group: string;
   value: number;
+}
+
+interface BarSegment extends ChartDatum {
+  x0: number;
+  x1: number;
+  share: number;
 }
 
 interface ProductionContext {
@@ -83,13 +77,6 @@ interface ProductionContext {
 
 type NamedColored = { name?: string; color?: string };
 type CollectionKey = "states" | "cultures" | "religions" | "provinces";
-
-type RolledEntry = [string, [string, number][]];
-type BarPoint = SeriesPoint<RolledEntry> & { i: number };
-interface StackSeries {
-  key: string;
-  data: BarPoint[];
-}
 
 const entitiesMap: Record<string, Dimension> = {
   states: {
@@ -126,6 +113,13 @@ const entitiesMap: Record<string, Dimension> = {
     getName: biomeNameGetter,
     getColors: biomeColorsGetter,
     landOnly: false
+  },
+  koppen: {
+    label: t("Köppen"),
+    getId: cellId => KOPPEN_CODES.indexOf(Koppen.getClass(cellId)) + 1, // from 1, as 0 is the neutral element
+    getName: koppenNameGetter,
+    getColors: koppenColorsGetter,
+    landOnly: true
   },
   markets: {
     label: t("Market"),
@@ -356,12 +350,9 @@ const quantizationMap: Record<string, Metric> = {
   }
 };
 
-const plotTypeMap: Record<
-  string,
-  { offset: typeof stackOffsetDiverging; formatX?: (value: number) => string | number }
-> = {
-  stackedBar: { offset: stackOffsetDiverging },
-  normalizedStackedBar: { offset: stackOffsetExpand, formatX: value => `${rn(value * 100)}%` }
+const plotTypeMap: Record<ChartType, { normalize: boolean; formatX?: (value: number) => string | number }> = {
+  stackedBar: { normalize: false },
+  normalizedStackedBar: { normalize: true, formatX: value => `${rn(value * 100)}%` }
 };
 
 let charts: ChartOptions[] = [];
@@ -371,6 +362,7 @@ function open() {
   renderDialog();
   changeViewColumns();
   updateMetricInfo();
+  updateGroupSortingState();
 
   Dialog.closeAll("#chartsOverview, .stable");
 
@@ -444,7 +436,21 @@ function renderDialog() {
           </select>
         </label>
 
-        <label data-tip="${t("Show the charts in 1, 2, 3 or 4 columns")}" for="chartsOverview__viewColumns">
+        <label data-tip="${t("Select group sorting (x axis)")}" for="chartsOverview__groupSortingSelect">
+          <span>${t("Group sorting")}</span>
+          <select id="chartsOverview__groupSortingSelect">
+            <option value="value">${t("by value")}</option>
+            <option value="name">${t("by name")}</option>
+            <option value="natural">${t("naturally")}</option>
+          </select>
+        </label>
+
+        <label data-tip="${t("Exclude zero element from the results (id 0, e.g. the neutral state)")}" for="chartsOverview__excludeNeutral">
+          <input id="chartsOverview__excludeNeutral" type="checkbox" class="native" />
+          <span>${t("Exclude neutral")}</span>
+        </label>
+
+        <label data-tip="${t("Show the charts in 1, 2, 3 or 4 columns")}" for="chartsOverview__viewColumns" style="margin-left: auto">
           <span>${t("Columns")}</span>
           <select id="chartsOverview__viewColumns">
             <option value="1" selected>1</option>
@@ -452,11 +458,6 @@ function renderDialog() {
             <option value="3">3</option>
             <option value="4">4</option>
           </select>
-        </label>
-
-        <label data-tip="${t("Exclude zero element from the results (id 0, e.g. the neutral state)")}" for="chartsOverview__excludeNeutral">
-          <input id="chartsOverview__excludeNeutral" type="checkbox" class="native" />
-          <span>${t("Exclude neutral")}</span>
         </label>
       </div>
     </form>
@@ -473,7 +474,12 @@ function renderDialog() {
 
   ensureEl("chartsOverview__form").addEventListener("submit", addChart as EventListener);
   ensureEl("chartsOverview__viewColumns").addEventListener("change", changeViewColumns);
-  ensureEl("chartsOverview__plotBySelect").addEventListener("change", updateMetricInfo);
+  ensureEl("chartsOverview__plotBySelect").addEventListener("change", () => {
+    updateMetricInfo();
+    updateGroupSortingState();
+  });
+  ensureEl("chartsOverview__entitiesSelect").addEventListener("change", updateGroupSortingState);
+  ensureEl("chartsOverview__groupBySelect").addEventListener("change", updateGroupSortingState);
 
   findEl("chartsOverviewStyle")?.remove();
   const style = document.createElement("style");
@@ -489,25 +495,22 @@ function renderDialog() {
 
     #chartsOverview__form {
       display: grid;
+      gap: 0.5em;
       font-size: 1.1em;
-      margin: 0.3em 0;
+      margin: 0.3em 0 0.6em;
     }
 
-    #chartsOverview__form > div:first-child {
+    #chartsOverview__form > div {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 0.2em;
-    }
-
-    #chartsOverview__form > div:nth-child(2) {
-      display: flex;
-      align-items: center;
-      gap: 1em;
+      gap: 0.3em 0.8em;
     }
 
     #chartsOverview__form label {
       display: inline-flex;
       align-items: center;
+      gap: 0.4em;
     }
 
     #chartsOverview__charts {
@@ -531,7 +534,6 @@ function renderDialog() {
     }
 
     #chartsOverview__plotByInfo {
-      margin-left: 0.3em;
       cursor: help;
       opacity: 0.6;
     }
@@ -552,14 +554,23 @@ function updateMetricInfo() {
   }
 }
 
+function updateGroupSortingState() {
+  const entity = ensureEl<HTMLSelectElement>("chartsOverview__entitiesSelect").value;
+  const plotBy = ensureEl<HTMLSelectElement>("chartsOverview__plotBySelect").value;
+  const groupBy = ensureEl<HTMLSelectElement>("chartsOverview__groupBySelect").value;
+  const disabled = groupBy === entity || !quantizationMap[plotBy].stackable;
+  ensureEl<HTMLSelectElement>("chartsOverview__groupSortingSelect").disabled = disabled;
+}
+
 function addChart(event?: Event) {
   if (event) event.preventDefault();
 
   const entity = ensureEl<HTMLSelectElement>("chartsOverview__entitiesSelect").value;
   const plotBy = ensureEl<HTMLSelectElement>("chartsOverview__plotBySelect").value;
   let groupBy = ensureEl<HTMLSelectElement>("chartsOverview__groupBySelect").value;
-  const sorting = ensureEl<HTMLSelectElement>("chartsOverview__sortingSelect").value;
-  const type = ensureEl<HTMLSelectElement>("chartsOverview__chartType").value;
+  const sorting = ensureEl<HTMLSelectElement>("chartsOverview__sortingSelect").value as SortMode;
+  const groupSorting = ensureEl<HTMLSelectElement>("chartsOverview__groupSortingSelect").value as SortMode;
+  const type = ensureEl<HTMLSelectElement>("chartsOverview__chartType").value as ChartType;
   const excludeNeutral = ensureEl<HTMLInputElement>("chartsOverview__excludeNeutral").checked;
 
   const { label: plotByLabel, stackable, provides = [] } = quantizationMap[plotBy];
@@ -572,30 +583,37 @@ function addChart(event?: Event) {
   };
   const incompatible = [entity, groupBy].find(lacksTag);
   if (incompatible) {
-    tip(
+    toast(
       t("{{plot}} cannot be broken down by {{group}}", {
         plot: plotByLabel,
         group: entitiesMap[incompatible].label.toLowerCase()
       }),
-      false,
-      "error",
-      4000
+      "error"
     );
     return;
   }
 
   if (!stackable && groupBy !== entity) {
-    tip(t("Grouping is not supported for {{plot}}", { plot: plotBy }), false, "warn", 4000);
+    toast(t("Grouping is not supported for {{plot}}", { plot: plotBy }), "warn");
     groupBy = entity;
   }
 
-  const chartOptions: ChartOptions = { id: Date.now(), entity, plotBy, groupBy, sorting, type, excludeNeutral };
+  const chartOptions: ChartOptions = {
+    id: Date.now(),
+    entity,
+    plotBy,
+    groupBy,
+    sorting,
+    groupSorting,
+    type,
+    excludeNeutral
+  };
   charts.push(chartOptions);
   renderChart(chartOptions);
   updateDialogPosition();
 }
 
-function renderChart({ id, entity, plotBy, groupBy, sorting, type, excludeNeutral }: ChartOptions) {
+function renderChart({ id, entity, plotBy, groupBy, sorting, groupSorting, type, excludeNeutral }: ChartOptions) {
   const {
     label: plotByLabel,
     stringify,
@@ -672,11 +690,18 @@ function renderChart({ id, entity, plotBy, groupBy, sorting, type, excludeNeutra
     });
   });
 
-  const sortedData = sortData(chartData, sorting);
+  const naturalGroups = [...groups].sort((a, b) => a - b).map(getGroupName);
+  const { sortedData, entities, legendGroups, segments } = prepareChartLayout(
+    chartData,
+    sorting,
+    groupSorting,
+    plotTypeMap[type].normalize,
+    naturalGroups
+  );
   const colors = getColors();
-  const { offset, formatX = formatTicks } = plotTypeMap[type];
+  const { formatX = formatTicks } = plotTypeMap[type];
 
-  const $chart = createStackedBarChart(sortedData, { colors, tooltip, offset, formatX });
+  const $chart = createStackedBarChart({ entities, legendGroups, segments }, { colors, tooltip, formatX });
   insertChart(id, sortedData, $chart, title);
 
   ensureEl("chartsOverview__charts").lastElementChild?.scrollIntoView();
@@ -684,58 +709,35 @@ function renderChart({ id, entity, plotBy, groupBy, sorting, type, excludeNeutra
 
 // based on observablehq.com/@d3/stacked-horizontal-bar-chart
 function createStackedBarChart(
-  sortedData: ChartDatum[],
+  {
+    entities,
+    legendGroups,
+    segments
+  }: {
+    entities: string[];
+    legendGroups: string[];
+    segments: BarSegment[];
+  },
   {
     colors,
     tooltip,
-    offset,
     formatX
   }: {
     colors: Record<string, string>;
     tooltip: (entity: string, group: string, value: number, percentage: number) => string[];
-    offset: typeof stackOffsetDiverging;
     formatX: (value: number) => string | number;
   }
 ): SVGSVGElement {
-  const X = sortedData.map(d => d.value);
-  const Y = sortedData.map(d => d.name);
-  const Z = sortedData.map(d => d.group);
-
-  const yDomain = new Set(Y);
-  const zDomain = new Set(Z);
-  const I = range(X.length).filter(i => yDomain.has(Y[i]) && zDomain.has(Z[i]));
-
-  const entities = Array.from(yDomain);
-  const groups = Array.from(zDomain);
-
   const yScaleMinWidth = getTextMinWidth(entities);
-  const legendRows = calculateLegendRows(groups, WIDTH - yScaleMinWidth - 15);
+  const legendRows = calculateLegendRows(legendGroups, WIDTH - yScaleMinWidth - 15);
 
   const margin = { top: 30, right: 15, bottom: legendRows * 20 + 10, left: yScaleMinWidth };
   const xRange = [margin.left, WIDTH - margin.right];
-  const height = yDomain.size * 25 + margin.top + margin.bottom;
+  const height = entities.length * 25 + margin.top + margin.bottom;
   const yRange = [height - margin.bottom, margin.top];
 
-  const rolled = rollups(
-    I,
-    ([i]) => i,
-    i => Y[i],
-    i => Z[i]
-  );
-
-  const series: StackSeries[] = stack<RolledEntry, string>()
-    .keys(groups)
-    .value(([, zEntries], z) => X[new Map(zEntries).get(z)!])
-    .order(stackOrderNone)
-    .offset(offset)(rolled)
-    .map(s => {
-      const defined = s.filter(d => !Number.isNaN(d[1]));
-      const data: BarPoint[] = defined.map(d => Object.assign(d, { i: new Map(d.data[1]).get(s.key)! }));
-      return { key: s.key, data };
-    });
-
-  const edges = series.flatMap(s => s.data.flatMap(p => [p[0], p[1]]));
-  const xDomain = extent(edges) as [number, number];
+  const edges = segments.flatMap(s => [s.x0, s.x1]);
+  const xDomain = (edges.length ? extent(edges) : [0, 0]) as [number, number];
 
   const xScale = scaleLinear(xDomain, xRange);
   const yScale = scaleBand(entities, yRange).paddingInner(Y_PADDING);
@@ -763,40 +765,26 @@ function createStackedBarChart(
         .attr("stroke-opacity", 0.1)
     );
 
-  const bar = svg
+  svg
     .append("g")
     .attr("stroke", "#666")
     .attr("stroke-width", 0.5)
-    .selectAll<SVGGElement, StackSeries>("g")
-    .data(series)
-    .join("g")
-    .attr("fill", d => colors[d.key])
-    .selectAll<SVGRectElement, BarPoint>("rect")
-    .data(d => d.data.filter(([x1, x2]) => x1 !== x2))
+    .selectAll<SVGRectElement, BarSegment>("rect")
+    .data(segments)
     .join("rect")
-    .attr("x", ([x1, x2]) => Math.min(xScale(x1), xScale(x2)))
-    .attr("y", ({ i }) => yScale(Y[i])!)
-    .attr("width", ([x1, x2]) => Math.abs(xScale(x1) - xScale(x2)))
-    .attr("height", yScale.bandwidth());
-
-  const totalZ: Record<string, number> = Object.fromEntries(
-    rollups(
-      I,
-      indices => sum(indices, i => X[i]),
-      i => Y[i]
-    )
-  );
-  const getTooltip = ({ i }: { i: number }) => tooltip(Y[i], Z[i], X[i], X[i] / totalZ[Y[i]]);
-
-  bar.append("title").text(d => getTooltip(d).join("\r\n"));
-  bar.on("mouseover", (_event, d) => tip(getTooltip(d).join(". ")));
+    .attr("fill", d => colors[d.group])
+    .attr("x", d => Math.min(xScale(d.x0), xScale(d.x1)))
+    .attr("y", d => yScale(d.name)!)
+    .attr("width", d => Math.abs(xScale(d.x0) - xScale(d.x1)))
+    .attr("height", yScale.bandwidth())
+    .attr("data-tip", d => tooltip(d.name, d.group, d.value, d.share).join(". "));
 
   svg
     .append("g")
     .attr("transform", `translate(${xScale(0)},0)`)
     .call(yAxis);
 
-  const rowElements = Math.ceil(groups.length / legendRows);
+  const rowElements = Math.ceil(legendGroups.length / Math.max(1, legendRows));
   const columnWidth = WIDTH / (rowElements + 0.5);
 
   const ROW_HEIGHT = 20;
@@ -814,7 +802,7 @@ function createStackedBarChart(
 
   legend
     .selectAll("circle")
-    .data(groups)
+    .data(legendGroups)
     .join("rect")
     .attr("x", getLegendX)
     .attr("y", getLegendY)
@@ -825,7 +813,7 @@ function createStackedBarChart(
 
   legend
     .selectAll("text")
-    .data(groups)
+    .data(legendGroups)
     .join("text")
     .attr("x", getLegendLabelX)
     .attr("y", getLegendY)
@@ -865,7 +853,13 @@ function insertChart(id: number, sortedData: ChartDatum[], $chart: SVGSVGElement
 
   const downloadChartSvg = () => {
     const name = `${getFileName(title)}.svg`;
-    downloadFile($chart.outerHTML, name);
+    const clone = $chart.cloneNode(true) as SVGSVGElement;
+    for (const bar of clone.querySelectorAll("[data-tip]")) {
+      const hover = document.createElementNS("http://www.w3.org/2000/svg", "title"); // the file has no app tooltip
+      hover.textContent = bar.getAttribute("data-tip");
+      bar.append(hover);
+    }
+    downloadFile(clone.outerHTML, name);
   };
 
   // rasterize the SVG onto a canvas for users unfamiliar with the vector format
@@ -934,7 +928,7 @@ const RESERVED_PX_PER_CHAR = 7;
 const LABEL_GAP = 10;
 
 function getTextMinWidth(entities: string[]): number {
-  return max(entities.map(name => name.length))! * RESERVED_PX_PER_CHAR;
+  return (max(entities.map(name => name.length)) || 0) * RESERVED_PX_PER_CHAR;
 }
 
 function calculateLegendRows(groups: string[], availableWidth: number): number {
@@ -954,11 +948,19 @@ function colorsGetter(entity: CollectionKey) {
 }
 
 function biomeNameGetter(i: string | number): string {
-  return pack.biomes[+i]?.name || EMPTY_NAME;
+  return options.map.biomes[+i]?.name || EMPTY_NAME;
 }
 
 function biomeColorsGetter(): Record<string, string> {
-  return Object.fromEntries(pack.biomes.map(({ name, color }) => [name, color]));
+  return Object.fromEntries(options.map.biomes.map(({ name, color }) => [name, color]));
+}
+
+function koppenNameGetter(i: string | number): string {
+  return Koppen.getLabel(KOPPEN_CODES[+i - 1]);
+}
+
+function koppenColorsGetter(): Record<string, string> {
+  return Object.fromEntries(KOPPEN_CODES.map(code => [Koppen.getLabel(code), KOPPEN_CLASSES[code].color]));
 }
 
 // markets have no default name, so fall back to the center burg's name
@@ -1001,31 +1003,94 @@ function getRuralPopulation(cellId: number): number {
   return pack.cells.pop[cellId] * options.map.units.population.scale;
 }
 
-function sortData(data: ChartDatum[], sorting: string): ChartDatum[] {
-  if (sorting === "natural") return data;
+export function prepareChartLayout(
+  data: ChartDatum[],
+  sorting: SortMode,
+  groupSorting: SortMode,
+  normalize: boolean,
+  naturalGroups?: string[]
+): {
+  sortedData: ChartDatum[];
+  entities: string[];
+  legendGroups: string[];
+  segments: BarSegment[];
+} {
+  const entityOrder = new Map<string, number>();
+  const groupOrder = new Map<string, number>();
+  const entitySum: Record<string, number> = {};
+  const groupSum: Record<string, number> = {};
 
-  if (sorting === "name") {
-    return data.sort((a, b) => {
-      if (a.name !== b.name) return b.name.localeCompare(a.name); // reversed as 1st element is the bottom
-      return a.group.localeCompare(b.group);
-    });
-  }
-
-  if (sorting === "value") {
-    const entitySum: Record<string, number> = {};
-    const groupSum: Record<string, number> = {};
-    for (const { name, group, value } of data) {
-      entitySum[name] = (entitySum[name] || 0) + value;
-      groupSum[group] = (groupSum[group] || 0) + value;
+  if (naturalGroups) {
+    for (const group of naturalGroups) {
+      if (!groupOrder.has(group)) groupOrder.set(group, groupOrder.size);
     }
-
-    return data.sort((a, b) => {
-      if (a.name !== b.name) return entitySum[a.name] - entitySum[b.name]; // reversed as 1st element is the bottom
-      return groupSum[b.group] - groupSum[a.group];
-    });
   }
 
-  return data;
+  for (const { name, group, value } of data) {
+    if (!entityOrder.has(name)) entityOrder.set(name, entityOrder.size);
+    if (!groupOrder.has(group)) groupOrder.set(group, groupOrder.size);
+    entitySum[name] = (entitySum[name] || 0) + value;
+    groupSum[group] = (groupSum[group] || 0) + value;
+  }
+
+  const compareEntities = (a: string, b: string): number => {
+    if (sorting === "name") return b.localeCompare(a); // reversed: first entry sits at the bottom
+    if (sorting === "value") return entitySum[a] - entitySum[b] || b.localeCompare(a);
+    return (entityOrder.get(a) ?? 0) - (entityOrder.get(b) ?? 0);
+  };
+
+  const compareGroupNames = (a: string, b: string): number => {
+    if (groupSorting === "name") return a.localeCompare(b);
+    if (groupSorting === "value") return groupSum[b] - groupSum[a] || a.localeCompare(b);
+    return (groupOrder.get(a) ?? 0) - (groupOrder.get(b) ?? 0);
+  };
+
+  const compareSegments = (a: ChartDatum, b: ChartDatum): number => {
+    if (groupSorting === "value") {
+      return Math.abs(b.value) - Math.abs(a.value) || b.value - a.value || compareGroupNames(a.group, b.group);
+    }
+    return compareGroupNames(a.group, b.group);
+  };
+
+  const sortedData = [...data].sort((a, b) => {
+    if (a.name !== b.name) return compareEntities(a.name, b.name);
+    return compareSegments(a, b);
+  });
+
+  const entities = [...entityOrder.keys()].sort(compareEntities);
+  const legendGroups = [...new Set(data.map(d => d.group))].sort(compareGroupNames);
+
+  const byEntity = new Map<string, ChartDatum[]>();
+  for (const item of sortedData) {
+    const list = byEntity.get(item.name);
+    if (list) list.push(item);
+    else byEntity.set(item.name, [item]);
+  }
+
+  const segments: BarSegment[] = [];
+  for (const entity of entities) {
+    const row = byEntity.get(entity);
+    if (!row) continue;
+
+    const rowTotal = sum(row, d => d.value);
+    const normTotal = normalize ? sum(row, d => Math.abs(d.value)) : 1;
+    let pos = 0;
+    let neg = 0;
+
+    for (const item of row) {
+      if (item.value === 0 || (normalize && normTotal === 0)) continue;
+      const step = normalize ? item.value / normTotal : item.value;
+      const x0 = step > 0 ? pos : neg + step;
+      const x1 = step > 0 ? pos + step : neg;
+      if (step > 0) pos = x1;
+      else neg = x0;
+
+      const share = rowTotal ? item.value / rowTotal : 0;
+      segments.push({ ...item, x0, x1, share });
+    }
+  }
+
+  return { sortedData, entities, legendGroups, segments };
 }
 
 export const ChartsOverview = { open };

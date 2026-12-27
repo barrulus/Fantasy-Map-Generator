@@ -21,12 +21,14 @@ import {
   renderEditorPagination,
   type TableView
 } from "@/ui/dialog/table";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { last } from "@/utils/array-utils";
 import { getLatitude, getLongitude } from "@/utils/common-utils";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 import { si } from "@/utils/number-utils";
 import { capitalize } from "@/utils/string-utils";
 
@@ -59,7 +61,8 @@ function open(state?: number): void {
     title: t("Regiments Overview"),
     width: "fit-content",
     onClose: closeRegimentsOverview,
-    position
+    position,
+    onRefresh: refreshRegimentsOverview
   });
 }
 
@@ -367,10 +370,10 @@ function toggleAdd(): void {
   button.classList.toggle("pressed");
   if (button.classList.contains("pressed")) {
     select<SVGGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", addRegimentOnClick);
-    tip(t("Click on map to create new regiment or fleet"), true);
+    StatusLine.pin("regimentAdd", t("Click on map to create new regiment or fleet"));
     findEl("regimentAdd")?.classList.add("pressed");
   } else {
-    clearMainTip();
+    StatusLine.unpin("regimentAdd");
     applyDefaultViewboxEvents();
     refreshRegimentsOverview();
     findEl("regimentAdd")?.classList.remove("pressed");
@@ -380,11 +383,11 @@ function toggleAdd(): void {
 function addRegimentOnClick(this: SVGGElement, event: MouseEvent): void {
   const state = filterState.stateId;
   if (state === -1) {
-    tip(t("Please select state from the list"), false, "error");
+    toast(t("Please select state from the list"), "error");
     return;
   }
 
-  const point = getPointer(event, this);
+  const point = getMapPoint(event);
   const cell = Pack.findCell(point[0], point[1]);
   if (cell === undefined) return;
   const x = pack.cells.p[cell][0];

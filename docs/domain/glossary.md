@@ -14,6 +14,7 @@ This glossary covers core terminology, data structures, and concepts used throug
 - **Pack**: The main data object containing all world data (cells, burgs, states, cultures, etc.), created after 'repacking' the grid to discard most of ocean cells and add more cells along the coasts.
 - **Layer**: A visual or logical overlay on the map (e.g., rivers, biomes, elevation).
 - **SVG Layer**: A named group of SVG elements for a specific map feature.
+- **Frame**: The decorative border of the map, a Layer that stays on the screen. Its parts from the outside in: outer line, trim, band, inner line, scale; plus corner ornaments and the title. _Avoid_: border (it is a state border)
 - **Style element**: One top-level entry of the style store (`StyleElement`, a key of `stylesSchema`): a Layer's style, or `map` for whole-map filters. It is what the Style tab edits one at a time. Close to Layer, not equal: `map` is not a Layer, and parts of a Layer (burg anchors, the states halo) are not Style elements.
 - **Seed**: The value used for random number generation (reproducibility). Not an identity: regenerating with the same seed makes a different Map.
 - **Map id**: The identity of a Map: the moment it was generated. Carried in the `.map` file, so a saved map keeps its id when loaded again; every new generation gets a new one. _Avoid_: seed (as an identifier)
@@ -22,7 +23,7 @@ This glossary covers core terminology, data structures, and concepts used throug
 
 - **Generator**: A module that creates or simulates world data (e.g., heightmap-generator, cultures-generator). Lives in `src/model/`.
 - **Controller**: The UI / interaction layer (`src/controllers/`). Broader than the textbook MVC "controller": it covers **editors** (user-driven mutations of world data, e.g. coastline-editor, namesbase-editor), **tools**, and read-only **overviews** (e.g. market-overview, charts-overview). The unifying rule: UI that wraps the map and either routes user interaction or presents map state in a dialog/panel. Does **not** hold static data, app-shell services, or serialization.
-- **Editor**: A Controller that mutates world data (e.g., coastline-editor, states-editor). The "C" of the conceptual MVC model.
+- **Editor**: A Controller that mutates world data (e.g., coastline-editor, state-editor). The "C" of the conceptual MVC model.
 - **Overview**: A read-only Controller that presents world data without mutating it (e.g., production-overview, market-overview, charts-overview).
 - **Renderer**: The system that visualizes world data as SVG or WebGL graphics (`src/renderers/`).
 - **Service**: App-shell / platform & asset infrastructure, unrelated to map domain state (e.g., PWA installation, auto-update, the font catalog & loading). Cross-cutting (may be consumed by IO, UI, and rendering alike) but owns no world data. Lives in `src/services/`.

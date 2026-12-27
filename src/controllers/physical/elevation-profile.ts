@@ -14,17 +14,18 @@ import {
   select
 } from "d3";
 import type { Feature } from "@/model/physical/features-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import type { Province } from "@/model/political/provinces-generator";
 import type { State } from "@/model/political/states-generator";
 import { getHeight } from "@/model/units";
 import { HeightmapColorSchemes } from "@/renderers/heightmap/heightmap-color-schemes";
 import { Csv } from "@/services/io/csv";
 import { getFileName } from "@/services/io/file-name";
+import type { Burg } from "@/types/burg";
 import { Dialog } from "@/ui/dialog/dialog";
+import { Tooltip } from "@/ui/hover-tooltip";
 
-import { zoomTo } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { Camera } from "@/ui/map/camera";
+import { toast } from "@/ui/toasts";
 import { getLatitude, getLongitude } from "@/utils/common-utils";
 import { downloadFile } from "@/utils/file-utils";
 import { t } from "@/utils/i18n";
@@ -42,7 +43,7 @@ function open(cells: number[], routeLen: number, isRiver: boolean): void {
   const firstCell = cells[0];
   const lastCell = cells.at(-1);
   if (firstCell === undefined || lastCell === undefined) {
-    tip(t("Elevation profile: no data"), true, "error");
+    toast(t("Elevation profile: no data"), "error");
     return;
   }
 
@@ -281,7 +282,7 @@ function open(cells: number[], routeLen: number, isRiver: boolean): void {
       const religionName = (pack.religions[pack.cells.religion[cell]] as { name: string }).name;
       const cultureName = (pack.cultures[pack.cells.culture[cell]] as { name: string }).name;
       const dataTip = [
-        pack.biomes[biome].name,
+        options.map.biomes[biome].name,
         provinceName,
         stateName,
         religionName,
@@ -298,8 +299,8 @@ function open(cells: number[], routeLen: number, isRiver: boolean): void {
         .attr("y", yOffset + chartHeight)
         .attr("width", tileWidth)
         .attr("height", biomesHeight)
-        .attr("fill", pack.biomes[biome].color)
-        .attr("stroke", pack.biomes[biome].color)
+        .attr("fill", options.map.biomes[biome].color)
+        .attr("stroke", options.map.biomes[biome].color)
         .attr("data-tip", dataTip);
     }
 
@@ -387,7 +388,7 @@ function open(cells: number[], routeLen: number, isRiver: boolean): void {
         .attr("text-anchor", "middle")
         .attr("data-tip", `Focus on ${burg.name}`)
         .style("cursor", "pointer")
-        .on("click", () => zoomTo(burg.x, burg.y, 8, 2000))
+        .on("click", () => Camera.zoomTo(burg.x, burg.y, 8, 2000))
         .text(burg.name ?? "");
 
       if (ly + 4 < ptY - 4) {
@@ -460,21 +461,22 @@ function open(cells: number[], routeLen: number, isRiver: boolean): void {
         hDot.attr("cx", pt[0]).attr("cy", pt[1]);
         const dist = rn((idx / Math.max(1, cells.length - 1)) * routeLen);
         const burgId = chartData.burg[idx];
-        tip(
+        Tooltip.show(
           [
             `${dist} ${options.map.units.distance.unit} from start`,
             `Elevation: ${chartData.height[idx]} ${options.map.units.height.unit}`,
-            pack.biomes[chartData.biome[idx]].name,
+            options.map.biomes[chartData.biome[idx]].name,
             burgId ? ((pack.burgs[burgId] as Burg).name ?? null) : null
           ]
             .filter(Boolean)
-            .join(". ")
+            .join(". "),
+          event.currentTarget as Element
         );
       })
-      .on("mouseleave", () => {
+      .on("mouseleave", (event: MouseEvent) => {
         vLine.attr("x1", -200).attr("x2", -200);
         hDot.attr("cx", -200).attr("cy", -200);
-        tip("");
+        Tooltip.hide(event.currentTarget as Element);
       });
   }
 
@@ -534,8 +536,8 @@ function open(cells: number[], routeLen: number, isRiver: boolean): void {
         rn(pop * options.map.units.population.scale),
         burg?.name ?? "",
         burgPop,
-        pack.biomes[pack.cells.biome[cell]].name,
-        pack.biomes[pack.cells.biome[cell]].color,
+        options.map.biomes[pack.cells.biome[cell]].name,
+        options.map.biomes[pack.cells.biome[cell]].color,
         culture.name,
         culture.color,
         religion.name,

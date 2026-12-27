@@ -1,9 +1,3 @@
-import type { Dropbox, sharing } from "dropbox";
-import { tip } from "@/ui/tooltips";
-import { isElectron } from "@/utils/environment";
-import { sentences, t } from "@/utils/i18n";
-import { log } from "@/utils/logger";
-
 // Cloud provider implementations. Provider interface:
 //   name:    name of the provider
 //   auth():  authenticate and get access tokens from the provider
@@ -12,6 +6,12 @@ import { log } from "@/utils/logger";
 //   list():  list available files at the provider
 //   getLink(path): get a shareable link for a file
 //   initialize(): restore access tokens from storage if possible, else authenticate
+
+import type { Dropbox, sharing } from "dropbox";
+import { toast } from "@/ui/toasts";
+import { isElectron } from "@/utils/environment";
+import { sentences, t } from "@/utils/i18n";
+import { log } from "@/utils/logger";
 
 interface CloudFile {
   name: string;
@@ -221,7 +221,7 @@ const dropbox: DropboxProvider = {
 
   returnError(errorDescription) {
     log.error(errorDescription);
-    tip(errorDescription.replaceAll("+", " "), true, "error", 4000);
+    toast(errorDescription.replaceAll("+", " "), "error");
   },
 
   async getLink(path) {

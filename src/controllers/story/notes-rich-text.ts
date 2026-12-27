@@ -1,9 +1,10 @@
 import Quill, { Delta, type Range } from "quill";
 import { BlockEmbed } from "quill/blots/block";
 import { FontStyle } from "quill/formats/font";
+import Link from "quill/formats/link";
 import type Table from "quill/modules/table";
 import { ICONS } from "@/data/icons-list";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import "quill/dist/quill.snow.css";
 import { t } from "@/utils/i18n";
 
@@ -14,6 +15,7 @@ Quill.register("formats/align", Quill.import("attributors/style/align"), true);
 Quill.register("formats/size", new StyleAttributor("size", "font-size", { scope: Scope.INLINE }), true);
 FontStyle.whitelist = undefined;
 Quill.register("formats/font", FontStyle, true);
+Link.PROTOCOL_WHITELIST.push("obsidian"); // Quill turns a link of any other scheme into about:blank
 
 class Divider extends BlockEmbed {
   static blotName = "divider";
@@ -362,11 +364,9 @@ function insertImage(quill: Quill): void {
     if (!file) return;
     if (file.size > MAX_IMAGE_SIZE) {
       const size = (file.size / 1024 / 1024).toFixed(1);
-      return tip(
+      return toast(
         t("The image is {{size}} MB. Images are stored inside the map file, the limit is 2 MB", { size }),
-        false,
-        "error",
-        5000
+        "error"
       );
     }
 

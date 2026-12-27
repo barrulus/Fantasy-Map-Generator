@@ -78,6 +78,7 @@ Terms every `pl.json` string uses the same way. Rules for all catalogs are in
 | deity / believers               | bóstwo / wyznawcy                       |                                                   |
 | folk / organized religion       | religia ludowa / zorganizowana          |                                                   |
 | cult / heresy                   | kult / herezja                          |                                                   |
+| frame / band / trim (map border) | Ramka / Pas / Lamówka | |
 
 ## Politics, military, economy
 
@@ -153,3 +154,15 @@ Terms every `pl.json` string uses the same way. Rules for all catalogs are in
 | guest / member / key             | gość / członek / klucz                   |
 | provider / API key               | dostawca / klucz API                     |
 | view-only                        | tylko do podglądu                        |
+
+## Climate
+
+| English          | Translation         |
+| ---------------- | ------------------- |
+| Climate Editor   | Edytor klimatu      |
+| World Editor     | Edytor świata       |
+| prevailing winds | Przeważające wiatry |
+| monsoon          | Monsun              |
+| gyre             | Wir oceaniczny      |
+| anomaly          | Anomalia            |
+| wind force       | Siła wiatru         |

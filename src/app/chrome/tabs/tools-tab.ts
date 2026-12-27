@@ -1,6 +1,6 @@
 // Tools tab: buttons dispatch the same commands as global search.
 import { MAP_COMMANDS } from "@/app/map-commands";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
 import { ensureEl } from "@/utils/node-utils";
 
@@ -18,6 +18,9 @@ const TEMPLATE = /* html */ `
       data-tip="${t("Coastline Settings")}"
     >
       ${t("Coastlines")}
+    </button>
+    <button id="editClimateButton" data-tip="${t("Climate Editor")}">
+      ${t("Climate")}
     </button>
     <button id="openChronicleButton" data-tip="${t("Chronicle: events history")}">
       ${t("Chronicle")}
@@ -49,6 +52,7 @@ const TEMPLATE = /* html */ `
     >
       ${t("Heightmap")}
     </button>
+    <button id="overviewKoppenButton" data-tip="${t("Köppen Classes Overview")}">${t("Köppen")}</button>
     <button id="overviewMarkersButton" data-tip="${t("Markers Overview")}" data-shortcut="Shift + K">
       ${t("Markers")}
     </button>
@@ -87,13 +91,14 @@ const TEMPLATE = /* html */ `
     <button id="overviewJourneysButton" data-tip="${t("Journeys Overview")}" data-shortcut="Shift + J">
       ${t("Journeys")}
     </button>
-    <button id="editStatesButton" data-tip="${t("States Editor")}" data-shortcut="Shift + S">
+    <button id="editStatesButton" data-tip="${t("States Overview")}" data-shortcut="Shift + S">
       ${t("States")}
     </button>
     <button id="editTradeAnimationButton" data-tip="${t("Trade Animation Editor")}">
       ${t("Trade")}
     </button>
     <button id="editUnitsButton" data-tip="${t("Units Editor")}" data-shortcut="Shift + Q">${t("Units")}</button>
+    <button id="editWorldButton" data-tip="${t("World Editor")}">${t("World")}</button>
     <button id="editZonesButton" data-tip="${t("Zones Editor")}" data-shortcut="Shift + Z">${t("Zones")}</button>
   </div>
   <div class="separator">${t("Regenerate")}</div>
@@ -221,7 +226,7 @@ const TEMPLATE = /* html */ `
 ensureEl("toolsContent").innerHTML = TEMPLATE;
 
 ensureEl("toolsContent").addEventListener("click", event => {
-  if (options.app.mode) return tip(t("Exit customization mode first"), false, "error");
+  if (options.app.mode) return toast(t("Exit customization mode first"), "error");
   if (!(event instanceof MouseEvent) || !(event.target instanceof HTMLElement)) return;
   if (event.target.tagName !== "BUTTON") return;
   const command = MAP_COMMANDS.find(command => command.id === (event.target as HTMLElement).id);

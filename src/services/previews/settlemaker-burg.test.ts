@@ -1,8 +1,8 @@
 // @vitest-environment node
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Burg } from "@/model/political/burgs-generator";
 import type { WaterSurvey } from "@/services/previews/water-context-types";
+import type { Burg } from "@/types/burg";
 
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),

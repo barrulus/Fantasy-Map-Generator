@@ -40,6 +40,12 @@ export const normalize = (val: number, min: number, max: number) => {
   return minmax((val - min) / (max - min), 0, 1);
 };
 
+/** 0 at `min` and below, 1 at `max` and above, with an eased start and end between them */
+export const ease = (value: number, min: number, max: number) => {
+  const share = normalize(value, min, max);
+  return share * share * (3 - 2 * share);
+};
+
 /**
  * Performs linear interpolation between two values.
  * @param a - The starting value.
@@ -77,6 +83,8 @@ export const si = (n: number): string => {
  * @param {[number, number]} p2 - Second point [x2, y2]
  * @returns {number} - Squared distance between p1 and p2
  */
-export const distanceSquared = ([x1, y1]: [number, number], [x2, y2]: [number, number]) => {
+type XY = readonly [number, number, ...number[]]; // a point, or a point carrying more, such as a cell id
+
+export const distanceSquared = ([x1, y1]: XY, [x2, y2]: XY) => {
   return (x1 - x2) ** 2 + (y1 - y2) ** 2;
 };

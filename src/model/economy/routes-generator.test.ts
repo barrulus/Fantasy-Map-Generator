@@ -1,5 +1,5 @@
 import FlatQueue from "flatqueue";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Route } from "@/model/economy/routes-generator";
 import {
   isWrapEnabled,
@@ -1108,5 +1108,38 @@ it("creates an air route through the editing API without routing flying burgs ov
     expect(() => Routes.add(1, 2, "roads")).toThrow("Flying burgs require an air route");
   } finally {
     globalThis.styles = savedStyles;
+  }
+});
+
+it("reroutes a sea crossing when a zone becomes impassable", () => {
+  const wall = { cells: [1], impassable: false };
+  vi.stubGlobal("grid", { cells: { temp: [20] } });
+  vi.stubGlobal("pack", {
+    zones: [wall],
+    cells: {
+      i: [0, 1, 2, 3],
+      h: [25, 5, 5, 25],
+      p: [
+        [0, 0],
+        [1, 0],
+        [1, 5],
+        [2, 0]
+      ],
+      c: [
+        [1, 2],
+        [0, 3],
+        [0, 3],
+        [1, 2]
+      ],
+      t: [1, -1, -1, 1],
+      g: [0, 0, 0, 0]
+    }
+  });
+  try {
+    expect(RoutesModel.findWaterPath(0, 3)).toEqual([0, 1, 3]);
+    wall.impassable = true;
+    expect(RoutesModel.findWaterPath(0, 3)).toEqual([0, 2, 3]);
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

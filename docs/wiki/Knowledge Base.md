@@ -114,7 +114,7 @@ To give land to another state, province, culture, religion, biome or zone, open 
 
 ### How do I make the coastlines more rugged or smoother?
 
-Open Tools -> Coastlines and pick a preset (Smooth, Rocky, Fjords, Skerries) or tune roughness and bays, for the whole map or a single island or lake. It changes only how the shore is drawn; to move the coast itself, edit the heightmap. See https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Coastline-Editor
+Open Tools -> Coastlines and pick a preset (Smooth, Rocky, Fjords, Skerries) or tune roughness and bays, for the whole map or a single island or lake. For straight lines set Curve to Linear there. It changes only how the shore is drawn; to move the coast itself, edit the heightmap. See https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Coastline-Editor
 
 ### How do I fine-tune the shape of a coastline, lake shore or border?
 
@@ -146,7 +146,7 @@ You need to know the dungeon seed. Create a new marker, and edit the notes. Then
 
 ### How can I cover both ends of my map with ice? Top and bottom
 
-Options -> Configure -> Climate -> Change the temperature of the poles. After that, Tools -> regenerate ice
+Tools -> Climate -> Change the temperature of the poles. After that, Tools -> regenerate ice
 
 ### How can I make mountains taller?
 
@@ -172,6 +172,14 @@ Search the existing issues first, then report at https://github.com/Azgaar/Fanta
 
 Say what happened, what you expected and how to repeat it, for example: "Load the attached map, rename Northport to Southport, save and reload: the name is Northport again." Add the FMG version, browser and OS, the .map file in a ZIP and any error text or screenshots
 
+### An Error window opened. What should I do?
+
+It means an operation failed, such as an export or an autosave. Press Copy in the window to put the error details, the FMG version and your browser on the clipboard, then paste them into a bug report on GitHub or in #fmg-bugs on Discord. Save the map first if you can. Mistakes like clicking where a burg can't be placed show as a short red message above the bottom line instead, and need no report
+
+### Where do tooltips and messages show?
+
+Hover a control to see its tooltip next to the pointer. On the map, the line at the bottom of the screen describes what the pointer is over: a burg, a label, or the active layer's value in the cell, such as its biome or height; over nothing to describe, it shows the hint of the tool in use. Results of actions and warnings appear above that line for a few seconds, errors stay until clicked; hover one to keep it, click it to close it. Options -> Interface settings -> Tooltip size scales all of them
+
 ### Does telling the assistant about a bug submit it to GitHub?
 
 No, chatting only gets advice. To file a report on Discord use /bug or /idea, or the message menu's Apps -> Report this as a bug. A moderator reviews it before it reaches GitHub; follow the GitHub link you get. You can also use the GitHub forms directly
@@ -192,6 +200,14 @@ Maps saved since v0.70.0 are updated automatically on load; older ones need the 
 
 Yes. Open the menu (Tab) and click Export at the bottom. Pick .svg for the full map as a vector image, .png or .jpeg for the current view (up to 8x resolution), tiles for a ZIP of image chunks, or GeoJSON and JSON for data. To keep an editable copy, use Save instead, which makes a .map file
 
+### Can I export a single state, province or burg?
+
+Yes, as a one-page sheet: open Export -> Export Atlas page, or press the print button in the State, Province or Burg editor. Choose what the page holds, then save it as .png or .html, or print it. For a PDF, press Print and choose Save as PDF instead of a printer
+
+### Can I export all states, provinces or burgs at once?
+
+Yes: open Export -> Export Atlas page, pick State, Province or Burg and check Export all. You get one .html file, a .zip archive of .png images, or one PDF if you print it
+
 ### Can I export a PNG with a transparent background?
 
 Not directly: image exports always include the ocean. Export .svg, open it in a vector editor such as Inkscape, delete the `ocean` group and export a PNG from there
@@ -210,7 +226,7 @@ Open the generator, click on Load and select the file. Or just drag and drop the
 
 ### Can I manually edit save file?
 
-`.map` files are plain text, so it's technically possible, but it's better not to do it as broken formatting makes the file unloadable. The common error is that most text editors automatically split the embedded svg into separate lines. `.gz` files are gzip-compressed and have to be decompressed first
+`.map` files are plain text, so it's technically possible, but it's better not to do it as broken formatting makes the file unloadable. Line endings changed by the editor are fine since v1.164.0. `.gz` files are gzip-compressed and have to be decompressed first
 
 ### Can I use the Generator offline?
 
@@ -282,7 +298,7 @@ To make your map cover more distance, go to Tools -> Units and increase the '1 m
 
 ### How do you encourage countries to grow land territory first before expanding across the sea?
 
-Open the States Editor and set the state type to Nomadic: nomads have a huge sea and lake crossing penalty. Then open the regeneration menu (cog button) in the same editor and click on 'Recalculate states'. The type is inherited from the state's culture on generation, so you may want to change the culture type in the Cultures Editor as well
+Open the States Overview and set the state type to Nomadic: nomads have a huge sea and lake crossing penalty. Then open the regeneration menu (cog button) in the same dialog and click on 'Recalculate states'. The type is inherited from the state's culture on generation, so you may want to change the culture type in the Cultures Editor as well
 
 ### What is Azgaar's Fantasy Map Generator?
 
@@ -342,7 +358,7 @@ A linked icon is loaded from its website each time, so it is missing offline, wh
 
 ### How can I create a new country?
 
-To create a new country open the States editor: Go to "Tools" -> "States". Look for a button to add a new state at the bottom of State Editor. Click on it and then click on a map to place a new state there. You can adjust the borders of your country using the States editor brush tool
+To create a new country open the States Overview: Go to "Tools" -> "States". Look for a button to add a new state at the bottom of the States Overview. Click on it and then click on a map to place a new state there. You can adjust the borders of your country using the States Overview brush tool
 
 ### How can I invade one country to another?
 
@@ -502,7 +518,7 @@ No, fog edges cannot be made blurry
 
 ### Is there a way to change the dimensions of the map?
 
-Go to Tools -> Units and change the '1 map pixel' distance scale. To change how much of the world the map covers, use Map size in Options -> Configure -> Climate
+Go to Tools -> Units and change the '1 map pixel' distance scale. To change how much of the world the map covers, use Map size in Options -> Configure -> World
 
 ### How to merge provinces?
 
@@ -550,11 +566,11 @@ The tool and created maps are availalbe for free under the MIT license, see the 
 
 ### Is there a way to covert a state into a province of another state?
 
-Using States Editor you can paint with the color of other state in that region. Alternatively in Provinces Editor you can make the province independent and then merge that state into another one in States Editor
+Using States Overview you can paint with the color of other state in that region. Alternatively in Provinces Editor you can make the province independent and then merge that state into another one in States Overview
 
 ### How to change borders?
 
-State borders can be changed using Tools => States Editor. You can paint with a brush with the state that wins that terrain
+State borders can be changed using Tools => States Overview. You can paint with a brush with the state that wins that terrain
 
 ### Is there any way to import an image so it can generate the terrain? I have a map made already.
 
@@ -582,7 +598,7 @@ The map is static. Over-time simulation is planned, but not yet implemented
 
 ### When creating a new world, in which order do you add elements
 
-Follow the generator's own order: heightmap and climate (Options -> Configure), biomes, cultures, states, burgs and routes, religions, provinces, then the economy, military, zones and markers
+Follow the generator's own order: heightmap, world and climate (Options -> Configure -> World, Tools -> Climate), biomes, cultures, states, burgs and routes, religions, provinces, then the economy, military, zones and markers
 
 ### Is there a means to get the width of a river at a particular point along its length?
 
@@ -594,7 +610,7 @@ Rendering of ocean cells can be set via the checkbox in Style -> Heightmap -> oc
 
 ### Is temperature the averaged temperature across the entire year (all temps added, then divided by 365)? Or is it something else?
 
-Temperature is annual average
+The Temperature layer shows the current date by default, which is set in the Lore Editor. Pick Year under Month in Style -> Temperature, Precipitation, Winds or Currents for the annual average, or any month. Biomes and rivers always use the annual average
 
 ### Is there any way that I can recreate a map if all I have is a screenshot?
 
@@ -626,7 +642,7 @@ In Style, Dash array makes a line dashed: the numbers are dash and gap lengths, 
 
 ### How can I place states without filling whole map?
 
-Lower Growth rate in Options -> Configure -> Advanced: states expand less and leave neutral land. On an existing map, use the same slider in the States Editor's regenerate menu (cog button) and press Recalculate states. You can also lower individual states' Expansion
+Lower Growth rate in Options -> Configure -> Advanced: states expand less and leave neutral land. On an existing map, use the same slider in the States Overview's regenerate menu (cog button) and press Recalculate states. You can also lower individual states' Expansion
 
 ### How can i create lakes?
 
@@ -654,7 +670,7 @@ Open Tools -> States and click a state's color box to open the Color Picker; pic
 
 ### Can I fill a state or zone with hatching? Can hatching be colored?
 
-Yes. In the Color Picker click a hatching pattern in the row below the preset colors, then pick a color above to color the hatching. Click the selected pattern again to go back to a solid fill
+Yes. In the Color Picker click a hatching pattern in the row below the preset colors, then pick a color above to color the hatching. The first swatch of that row goes back to a solid fill. The arrow button at the end of the row shows all patterns and the extended options: tile size (25–1000%), rotation (0–180°) and a background color. The background color fills the gaps between the lines, so a chess board or a striped pattern gets two colors; the cross next to it removes the background
 
 ### How to change all emblems in a state?
 
@@ -662,15 +678,15 @@ You can either regenerate emblems for all states (via Tools -> regenerate Emblem
 
 ### What would be the best Precipitation setting?
 
-We recommend to set Precipitation to 100 for a Earth-like world. Obviously, the real climate is different and it depends on multiple factors, but 100 is considered to be default setting for a "pretty wet" world
+Precipitation of 100% in the Climate Editor (Tools -> Climate) gives about as much rain as on Earth. New maps are wetter, mostly 150-200%, so they have more forests and fewer deserts and grasslands. Lower it for a drier world
 
 ### How can I make my map more desert-like?
 
-To make your map more desert-like, adjust the precipitation level in Options -> Configure -> Climate. Setting it to zero will create an unlivable desert across most of the map
+Lower Precipitation in Tools -> Climate: 100% is about Earth's, and zero makes an unlivable desert of most of the map. For a desert in one region only, open the Anomalies section there, press Add, click the region and set a negative mm: take away as much rain as the place gets (the Cell info panel in Tools -> Cells shows it). A desert forms by itself behind a mountain range that the wind has to cross: turn the prevailing wind of that latitude to choose the dry side
 
 ### How to make wind direction similar to earth?
 
-Keep wind directions default. The default settings are already similar to Earth
+Press Restore under the Prevailing winds list of the Climate Editor (Tools -> Climate). A new map starts from Earth's winds, turned a little
 
 ### How can i see through which towns and cities does a route or river go through?
 
@@ -694,11 +710,11 @@ Please use the Units Editor. It's available in Tools
 
 ### Can you create a name of a Castillian kingdom?
 
-Go to the "Tools" menu and select "States". There, you can find the specific state you want to rename, click on its name, and use the available options to regenerate the name. If you want to change the culture, do it first using States Editor as well
+Click the state label on the map, or the state's line in Tools -> States, to open the Edit State dialog. Click the pencil next to the name and use the available options to regenerate it. If you want to change the culture, do it first in the same dialog
 
 ### Can I auto generate borders instead of manually painting them in after battles?
 
-No, this feature is not supported. You can only adjust borders manually using the States Editor
+No, this feature is not supported. You can only adjust borders manually using the States Overview
 
 ### Is it possible to change the Heightmap in risk mode without regenerating the rivers?
 
@@ -818,7 +834,7 @@ The generator is supposed to work with Earth-like maps, but with some creativily
 
 ### Can i build a world instead of generating one?
 
-Yes. Open Tools -> Heightmap, choose Erase and paint your land with the brushes, or apply a template. Finish the edit, set the climate in Options -> Configure -> Climate, then shape biomes, cultures, states and burgs with the editors in Tools. Save the .map file often
+Yes. Open Tools -> Heightmap, choose Erase and paint your land with the brushes, or apply a template. Finish the edit, set the climate in Tools -> Climate, then shape biomes, cultures, states and burgs with the editors in Tools. Save the .map file often
 
 ### Is there a way to have a province inside a province?
 
@@ -850,7 +866,7 @@ Yes, the application data is stored in browser cache, so it's important to clear
 
 ### Is there a way of editing the temperature of a specific biome?
 
-No, temperature can only be set for the entire world
+Not of a biome, but of a place: open the Anomalies section of the Climate Editor (Tools -> Climate), press Add, click the map and set its temperature and precipitation change and its radius
 
 ### How do I import biome-related data?
 
@@ -874,7 +890,7 @@ You can select one of the available heightmap color schemes or create a custom o
 
 ### How do I control meridian length?
 
-The meridian length and world size can be adjusted in the World Configurator (Options -> Configure -> Climate), specifically using the Map Size parameter. After that, you can further refine settings in the Units Editor
+The meridian length and world size can be adjusted in the World Editor (Options -> Configure -> World), specifically using the Map Size parameter. After that, you can further refine settings in the Units Editor
 
 ### Can i change the size of each region?
 
@@ -922,7 +938,7 @@ The countryside produces raw goods depending on its people and biome. Burgs make
 
 ### How do I make a good more or less common?
 
-For a raw good, change its biome output or deposits in the Goods Editor: its price and demand coverage do not change how much is gathered. For a manufactured good, workers choose what pays best, so use multipliers first, then its recipe, demand coverage and base price, and combine them for a big change. See the Economy page
+For a raw good, change its rural production (by Köppen climate class) or deposits in the Goods Editor: its price and demand coverage do not change how much is gathered. For a manufactured good, workers choose what pays best, so use multipliers first, then its recipe, demand coverage and base price, and combine them for a big change. See the Economy page
 
 ### What does the Goods layer show?
 
@@ -938,7 +954,7 @@ A land's technology from 1 to 100 (0 where nobody lives), from hunter-gatherers 
 
 ### Why is my state called a Tribe, a Chiefdom or a Shamanate?
 
-Its capital's development is under 12, before the Bronze Age, so its people know no kingdoms: monarchies become Tribes, Chiefdoms or Paramount Chiefdoms (Hordes for nomads), republics Tribal Councils, unions Clans Unions and theocracies Shamanates. Change the form in the States editor, or raise the culture's level in the Cultures editor and regenerate development and states. See https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Development
+Its capital's development is under 12, before the Bronze Age, so its people know no kingdoms: monarchies become Tribes, Chiefdoms or Paramount Chiefdoms (Hordes for nomads), republics Tribal Councils, unions Clans Unions and theocracies Shamanates. Change the form in Edit State (click the state's label), or raise the culture's level in the Cultures editor and regenerate development and states. See https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Development
 
 ### Why can't a burg make tools, glass or gunpowder?
 
@@ -1018,7 +1034,7 @@ Yes. Your goods carry over to new maps and survive a page reload. Only multiplie
 
 ### Can I place a resource where I want? How to assign goods to cells manually?
 
-Yes. Open Tools -> Goods, click the brush button and paint the good on the map; each cell holds one good. To change where a good appears on generation, edit its spread function: https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Goods-spread-functions
+Yes. Open Tools -> Goods, click the brush button and paint the good on the map; each cell holds one good. To change where a good appears on generation, edit its distribution, for example to keep it to a custom biome: https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Economy#deposits-and-distributions
 
 ### Where can I compare prices between markets?
 
@@ -1042,7 +1058,7 @@ Yes. The 3D settings dialog has a screenshot button that saves the current view 
 
 ### How do I switch between political, cultural and other map types?
 
-Use the Layers preset select at the top of the Layers tab: Political, Cultural, Religions, Provinces, Biomes, Heightmap, Physical, Places of interest, Goods and production, Trade map, Military, Emblems and Pure landmass. You can also toggle individual layers and save the current combination as your own preset with the plus button
+Use the Layers preset select at the top of the Layers tab: Political, Cultural, Religions, Provinces, Biomes, Heightmap, Physical, Climate: Temperature, Climate: Precipitation, Climate: Winds, Climate: Currents, Places of interest, Goods and production, Trade map, Military, Emblems and Pure landmass. You can also toggle individual layers and save the current combination as your own preset with the plus button
 
 ### Is there a search? How do I find a burg, state or river by name?
 
@@ -1050,7 +1066,7 @@ Yes, press Space and type a name: states, burgs, rivers, markers and most other 
 
 ### What does right-click on the map do? How do I reach something hidden under another element?
 
-It lists everything at that spot across all layers, including what is hidden under other elements or on hidden layers. Click a row to open its editor. Shift + right-click opens the browser's own menu
+It lists everything at that spot across all layers, including what is hidden under other elements or on hidden layers. Click a row to open its editor. On a regiment, Attack foreign regiment starts a battle: click the regiment to attack. Shift + right-click opens the browser's own menu
 
 ### How do I undo a point while drawing a journey path?
 
@@ -1062,11 +1078,11 @@ Yes, Tools -> Show -> Minimap. It displays the whole map with the current viewpo
 
 ### How can I see all the data for a particular cell?
 
-Open Tools -> Cells (Shift + E) and move the pointer over the map. The Cell info panel shows the cell id, coordinates, latitude, longitude, geozone, area, feature type, elevation and depth, temperature, precipitation, river, biome, population, state, province, culture, religion, burg, assigned good, market and production
+Open Tools -> Cells (Shift + E) and move the pointer over the map. The Cell info panel shows the cell id, coordinates, latitude, longitude, geozone, area, feature type, elevation and depth, temperature, precipitation, wind, river, biome, population, state, province, culture, religion, burg, assigned good, market and production
 
 ### Are there any statistics or charts?
 
-Yes, Tools -> Show -> Charts (Shift + A). You can plot states, cultures, religions, provinces, biomes and other entities by total, urban or rural population, land area or number of cells, group them by another entity and display the result as a stacked or normalized bar chart
+Yes, Tools -> Show -> Charts (Shift + A). You can plot states, cultures, religions, provinces, biomes, Köppen climate classes and other entities by total, urban or rural population, land area or number of cells, group them by another entity and display the result as a stacked or normalized bar chart
 
 ### How do I quickly open the style of a layer?
 
@@ -1078,7 +1094,7 @@ Religions are generated from cultures: Folk religions follow one culture, Organi
 
 ### What are zones?
 
-Highlighted areas for events such as invasions, rebels, plagues, famines or disasters. Zones follow the economy: invasions strike rich border land, rebels rise in unstable states (as a tax revolt where taxes weigh heavily), disease breaks out in busy markets and ports, and famine in the poorest countryside. Each generated zone has a short legend: hover it on the map to read what is happening there. Edit them in Tools -> Zones (Shift + Z): add a zone, paint its cells and set its type, color and description
+Highlighted areas for events such as invasions, rebels, plagues, famines or disasters. Zones follow the economy: invasions strike rich border land, rebels rise in unstable states (as a tax revolt where taxes weigh heavily), disease breaks out in busy markets and ports (malaria, cholera and fevers mostly in hot, wet lands, coughs and flu in cold ones), and famine in the poorest countryside. Natural disasters follow the climate: storms strike windy coasts, hurricanes the windy shores of warm open seas (both only where the yearly wind is force 4 or more), droughts and wildfires dry lands, floods big rivers with a wet season, and avalanches snowy mountain roads. Each generated zone has a short legend: hover it on the map to read what is happening there. Edit them in Tools -> Zones (Shift + Z): add a zone, paint its cells and set its type, color and description
 
 ### How are routes generated? Can I add a road?
 
@@ -1091,6 +1107,10 @@ Yes, route groups are configurable. Open a route (or the Routes Overview) and go
 ### How do I add my own description to a state, burg or marker?
 
 Click the object (a state, burg, marker, river and most others) and press its notes button. The notes editor supports formatting, links and images. Tools -> Notes lists all notes
+
+### Can I link to my Obsidian notes?
+
+Yes. In Obsidian right-click a note -> Copy path -> as Obsidian URL, then paste it as a link in the Notes Editor. The link opens the note in Obsidian on a computer that has the same vault
 
 ### Can AI generate descriptions for my world?
 
@@ -1118,7 +1138,9 @@ Groups like capital, city, town, village or fort set a burg's icon and label sty
 
 ### Can I see a city map for my burg?
 
-Yes. Click on a burg to open the Burg Editor - it shows a live preview generated by Watabou's generators: the City generator for cities, the Village generator for smaller settlements and Dwellings for the smallest ones. You can zoom and pan the preview, open the full generator in a new tab, or set a custom link for the burg
+Yes. Click on a burg to open the Burg Editor - it shows a live preview of the town. The default generator is Settlemaker, which draws the town with the roads, rivers, lakes and coast your map has around it. Scroll to zoom, drag to pan, or open the town in a new tab to edit and export it. The town is drawn in your browser: what the map tells about it stays in the link and is not sent to the Settlemaker server
+
+To use another generator, click the gear next to Group, pick one under Preview generator (Settlemaker, Watabou's City, Village and Dwelling generators or Magna Urbis) and press Apply. Magna Urbis takes longer to draw than the others, 5 to 12 seconds for most towns, and its towns are not shown on exported Atlas pages. Saved maps keep the generators they had. The browser remembers burg groups too, so if you used the Generator before v1.164.0, new maps still use Watabou until you pick Settlemaker there. Restore and then Apply also brings Settlemaker back, but resets all burg groups to the default ones. A custom link set for a burg goes before the generator of its group
 
 ### How do I save my own map style?
 
@@ -1131,6 +1153,10 @@ Yes. In the Style editor, next to a font select there is a plus button that open
 ### What is the Legend box and how do I use it?
 
 In the States, Cultures, Religions, Biomes, Zones or Goods editor press 'Toggle Legend box'. Drag the box to place it, click it to hide it, and style it in Style -> Legend. You can show several at once
+
+### How do I add a frame, border or title to the map?
+
+The Frame layer is on in the Political map and a few other layers presets; turn it on or off in the Layers tab. The Default style has no frame until you pick one. To choose or change it, click the preset button in Style -> Frame to pick a look from the gallery, or the shuffle button next to it for a random one. Each part of the frame has a card with a checkbox to turn it on or off. The title shows the map name; type your own in the Title card. See https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Map-embellishments
 
 ### Is there a height (altitude) legend?
 
@@ -1203,6 +1229,70 @@ Changing a subtype relabels the feature, it does not regenerate anything - same 
 ### How do I give some of my lakes a different colour?
 
 Click a lake, press the plus next to Group and name a new group; the lake moves into it. Style the group in Style -> Lakes and move more lakes into it from Tools -> Features
+
+### How do I see winds and ocean currents?
+
+Turn on the Winds and Currents layers in the Layers tab, or pick the Climate: Winds or Climate: Currents preset. Winds show the map's current date until you pick a month or the year under Month in Style -> Winds; warm and cold currents have their own colours. Their look is set in Style -> Winds and Style -> Currents; to stop the animation set Display to Arrows there, for each of the two layers. Exported images always show them as lines with arrows
+
+### How do I change the winds?
+
+Open the Climate Editor (Tools -> Climate) and unfold Prevailing winds. Each wind has a row: type its latitude, drag its dial to turn it, press the bin to remove it; Add and Restore under the list add a wind and bring Earth's winds back. While the section is open the winds lie on the map as dashed lines, dragging a line moves its wind north or south, and a click on it turns the wind (Shift+click turns it back). A prevailing wind circles the whole globe at its latitude. The only local wind is a monsoon: in summer it turns the trade winds onto a hot land from the sea and brings the rain, in winter it sends dry winds out. The generator places a few large ones over the hot lands; open the Monsoons section to see them, or press Add there and click the map and what each one changes, click a letter on the map to change or remove it, drag it to move it, or add your own with Add in that section. The month slider in the editor shows the winds and rain of any month. Mountains stop the wind: the higher the range, the less gets over it, and the rest goes round it; over land the wind turns towards low pressure (left in the north, right in the south)
+
+### How do I add or change an ocean current?
+
+Currents turn around gyres and follow the coasts; where there is no gyre, the water drifts with the wind. The generator places a gyre in each sea and a weak one in each giant lake (about half the size of the Caspian Sea or larger; smaller lakes have no currents); open the Climate Editor and unfold the Gyres section to see them and what they change. Drag a gyre's centre to move it and its outline to resize it, or click it to change its strength, position and radius or to untick Active for it: positive turns clockwise, negative counter-clockwise, and the stronger it is the warmer its warm side and the colder its cold side, about 10 °C at the coast at strength 100 (generated gyres have about 65). While a gyre is picked the map shows what it changes: warmer red, colder blue. Press Add in the Gyres section and click the sea to add one, and Restore to get the generated ones back. A current coming from the equator warms the coast it runs along and the sea downwind of it and brings more rain, one coming from the pole cools them and leaves the coast dry: turn on the Temperature layer to see the temperature lines bend. Gyres and monsoons have their size on the globe, so a whole world has many small ones and a small map a few large ones
+
+### How do I control the climate?
+
+Open the Climate Editor (Tools -> Climate) and work from wide to local. Planet sets the temperatures at the equator and the poles and how wet the whole world is. Prevailing winds decide which coasts and mountain sides are wet: the side the wind reaches from the sea gets the rain. Monsoons give a hot land a rainy summer and a dry winter. Gyres make one coast of a sea warmer and the other colder. Anomalies change the temperature and rain of one place by exactly what you type. Where the map lies on the globe is set in the World Editor (Tools -> World). A change also redraws the rivers that are not locked and replaces biomes painted by hand, so paint biomes last
+
+### How do I make one region wetter, drier, warmer or colder?
+
+Open the Anomalies section of the Climate Editor (Tools -> Climate), press Add and click the region. Set how many °C and mm of rain a year to add at its centre, with a minus to take away, and its radius; the effect fades to nothing at the edge
+
+### How do I add a monsoon or a rainy season?
+
+Open the Monsoons section of the Climate Editor (Tools -> Climate), press Add and click a hot land near a sea. Strength goes from 0 to 100. Move the Month slider from January to July to see the rain come. It works best up to about 30° from the equator, where summer rain can triple; beyond 45° a monsoon brings no rain
+
+### What do the letters L and H of a monsoon mean?
+
+They tell the season, as on a weather map. L is low pressure: in summer the hot land draws wet winds in from the sea. H is high pressure: in winter the cold land sends dry winds out. The letter follows the Month slider of the Climate Editor, or the current date while it shows the year
+
+### Why does my map have no gyres or monsoons?
+
+Because none belongs there. Climate features have their size on the globe: a gyre spans an ocean and some 30° of latitude and turns between two winds that blow against each other, and a monsoon needs a large land that gets hot in summer, within 45° of the equator. A small map on the equator lies between the two trade winds, which blow the same way, so no gyre turns there. The map still has its winds, rain and seasons, and you can add any feature by hand: open its section in the Climate Editor, press Add and click the map. See the Climate wiki page
+
+### Why do ocean currents change the land by only a few degrees?
+
+A current changes the sea more than the land: the gyres the generator places (strength about 65) move the sea by up to 9 °C and the coasts beside them by about 5 °C. Every coast takes its sea's warmth or cold whatever the wind, and where the wind blows from the sea it carries it far inland. How much a map shows depends on where it lies: a map near the equator holds only the cold halves of the gyres, so its currents mostly cool its coasts. For a stronger effect raise the strength of a gyre in the Climate Editor (100 gives about 10 °C at the coast), or add an Anomaly
+
+### What do the colours of winds and currents mean?
+
+They tell what the flow carries. On the Winds layer one colour is wet air, which brings rain, and the other dry air: winds are wet over the sea and turn dry behind mountains and far inland. On the Currents layer one colour is a warm current, which brings water from nearer the equator and warms the coast it runs along, and the other a cold one, which comes from nearer the pole or draws cold deep water up along the coast, and cools it. A current that runs along its latitude brings neither and is drawn in the Neutral colour. To shade the sea itself in the same colours, turn on Style -> Currents -> Shading (off by default): the deeper the shade, the more the currents warm or cool the water compared with other water at that latitude, up to about 10 °C; water with no shade is within 1 °C. It is best seen with the Temperature layer off, as the shade lies over its colours. Both pairs of colours are set in Style. With Color by set to Wind force in Style -> Winds, the colours of the winds tell their force instead, from dark blue for light air through green and yellow to pink for a near gale and purple for a gale. The trails run faster the harder the wind blows. The Winds layer also shows where storms and hurricanes are at their worst (Style -> Winds -> Shading, on by default): the stormiest parts of the map are shaded in one colour for storms and in another for hurricanes, deeper the more of them. The same option shades the calm seas in a third colour: there the usual wind is light air (force 1) or less, and sailing ships are often becalmed. Over a shaded place the line at the bottom adds Storms, Hurricanes or Calms to the wind
+
+### How strong is the wind at a place?
+
+Turn on the Winds layer and move the pointer over the map: the line at the bottom of the screen names the direction the wind comes from and its force on the Beaufort scale, such as "NE, force 4, moderate breeze". The Cell info panel (Tools -> Cells) shows it too, whether the layer is on or not. It is the average wind of the year, or on the Winds layer of the month picked in its Style, not of a single day's weather, so most places have force 1 to 6: calm inland and where the winds meet or part, as near 30° and the equator, and up to a gale (force 8) on the open sea of the middle latitudes in winter. To colour the winds by force, set Style -> Winds -> Color by to Wind force
+
+### Does the map have seasons?
+
+Yes. Pick a month under Month in Style -> Temperature, Precipitation, Winds or Currents: the four layers show it together, and the map's date does not change. Current date in the same list, the default, follows the day set in the Lore Editor (Options -> Configure -> Lore), and Year is the average of the year. Of a current only the drift with the wind changes with the month, so the current off a monsoon coast turns with the season; the gyres, and which currents are warm or cold, stay the same all year. The chart button on the Climate line of the Burg Editor shows the burg's climate through the year. Rivers use the annual average; biomes and climate classes the whole year
+
+### Can I see Köppen climate classes?
+
+Yes: turn on the Köppen layer in the Layers tab, or pick the "Climate: Köppen classes" layers preset. It shows the Köppen climate class of the land, and the tooltip names the class. Tools -> Köppen opens the Köppen Classes Overview: the cells, area and population of each class, in numbers or percentages, with a button to show the legend and one to save the table as CSV. The classes follow the standard Köppen-Geiger definitions and cannot be edited
+
+### Can I change which biome a climate gets?
+
+Yes: open the Biomes Editor and press the Biome Rules button. Each biome has one or more rules and is given the land that meets any of them. A rule asks for Köppen climate classes, a height range, a temperature range, a precipitation range, water the cell touches (ocean, lake or river, any of those picked), or several of these at once; the plus on the last line of a biome adds a rule and the bin removes one. By default a biome asks for the classes of its climate, and the grass, rainforest and wetland biomes also for rain, more of it the warmer the climate. Where several biomes fit, the rule that asks the most wins, and of equals the later one, so a custom biome beats a default one that asks for as much. Change the rules of a biome, or give rules to a custom biome to have it generated, then press Apply to re-define the biomes of all cells; painted biomes are replaced
+
+### What are biome types?
+
+Types say what a biome is to those who live, travel and fight there: water, desert, forest, wetland, ice or nomadic, any number of them, set in the Types column of the Biomes Editor. A water biome is given to cells under the sea level, the others to land. Nomadic cultures, burgs and states arise in nomadic biomes and hunting ones in forest biomes; nomads shun forests; forest and wetland hide troops and give a battlefield its woods; names and journey stories take their words from the types. A biome with no type is plain land. Default goods, military unit limits, burg groups, sacred sites and migrating animals do not ask the biome: they follow the Köppen climate class.
+
+### Why does the same seed give a different map than before v1.163?
+
+v1.163 replaced the climate model, so temperature, precipitation, rivers, biomes and everything that follows them differ for the same seed. Saved maps are not changed: they load with the climate they were made with
 
 ### Can I contribute code to the project?
 

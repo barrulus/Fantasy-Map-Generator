@@ -542,6 +542,7 @@ describe("Settlemaker integration", () => {
     vi.stubGlobal("options", {
       map: {
         seed: "307381238",
+        biomes: [{ name: "Tropical rainforest" }],
         units: {
           distance: { unit: "mi", scale: 3 },
           height: { exponent: 2 },
@@ -564,7 +565,6 @@ describe("Settlemaker integration", () => {
         routes: { 0: { 1: 275, 2: 275, 3: 1302 } }
       },
       features: [],
-      biomes: [{ name: "Tropical rainforest" }],
       cultures: { 9: { name: "Rohand" } },
       routes: [
         { i: 275, group: "roads", type: "market", points: [points[1], points[0], points[2]] },

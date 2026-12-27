@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDefaultBiomes } from "@/data/biomes";
 import { Goods } from "@/model/economy/goods-generator";
+import { Koppen } from "@/model/physical/climate/koppen";
 import { Names } from "@/model/society/names/names-generator";
 import type { Marker } from "./markers-generator";
 import { Markers } from "./markers-generator";
@@ -29,9 +31,9 @@ describe("MarkersModule.addEncounter", () => {
       cells: {
         culture: Uint8Array.from([0, 2, 0, 0]),
         biome: Uint8Array.from([0, 3, 0, 0])
-      },
-      biomes: [{ name: "" }, { name: "" }, { name: "" }, { name: "Forest" }]
+      }
     } as any;
+    options.map.biomes = [{ name: "" }, { name: "" }, { name: "" }, { name: "Forest" }] as any;
 
     Object.assign(Names, {
       getCulture: () => "Aeloran"
@@ -42,6 +44,7 @@ describe("MarkersModule.addEncounter", () => {
   });
 
   afterEach(() => {
+    options.map.biomes = getDefaultBiomes();
     if (originalNavigatorDescriptor) {
       Object.defineProperty(globalThis, NAV_KEY, originalNavigatorDescriptor);
     } else {
@@ -126,8 +129,8 @@ describe("MarkersModule guild halls", () => {
 });
 
 describe("MarkersModule migrations", () => {
-  it("picks animals native to the biome and skips biomes without migrations", async () => {
-    await import("@/model/story/markers-generator");
+  it("picks animals native to the climate and skips ice caps", () => {
+    using _climate = vi.spyOn(Koppen, "getClass").mockImplementation(cell => (["ET", "EF", "BWh"] as const)[cell]);
     globalThis.pack = {
       cells: { i: [0, 1, 2], h: [30, 30, 30], pop: [0, 0, 0], biome: [10, 11, 1] }
     } as any;

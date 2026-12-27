@@ -206,13 +206,15 @@ describe("bindings", () => {
 describe("tools branch", () => {
   const tools = () => menuRoot().find(n => n.label === "Tools")!;
 
-  it("splits into five groups and three standalone whole-map operations", () => {
+  it("splits into five groups and six standalone whole-map operations", () => {
     expect(childrenOf(tools()).map(n => n.label)).toEqual([
       "Edit",
       "Overview",
       "Add",
       "Regenerate",
       "View",
+      "World",
+      "Climate",
       "Submap",
       "Transform",
       "Advanced options",

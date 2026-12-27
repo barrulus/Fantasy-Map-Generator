@@ -2,8 +2,10 @@
 import { select } from "d3";
 import { Pack } from "@/model/graph/pack-generator";
 import { Layers } from "@/renderers/layers";
-import { clearMainTip, tip } from "@/ui/tooltips";
-import { ensureEl, getPointer } from "@/utils/node-utils";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
+import { ensureEl } from "@/utils/node-utils";
+import { getMapPoint } from "./map-pointer";
 import { applyDefaultViewboxEvents } from "./viewbox-events";
 
 interface AnnexTips {
@@ -31,7 +33,7 @@ export function createAnnexMode(config: AnnexModeOptions) {
   let parent = 0;
   const staged = new Set<number>();
 
-  const preview = () => select(Layers.get("debug").find()).select("g.annex-preview");
+  const preview = () => select(Layers.get("controls").find()).select("g.annex-preview");
 
   function toggle(): void {
     if (active) finish();
@@ -42,41 +44,41 @@ export function createAnnexMode(config: AnnexModeOptions) {
     active = true;
     options.app.mode = "annex";
     ensureEl(buttonId).classList.add("pressed");
-    select(Layers.get("debug").find()).append("g").attr("class", "annex-preview");
-    tip(tips.start, true);
+    select(Layers.get("controls").find()).append("g").attr("class", "annex-preview");
+    StatusLine.pin("annex", tips.start);
     select<SVGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", onClick);
     setRowsInert(true);
   }
 
-  function onClick(this: SVGElement, event: MouseEvent): void {
-    const [x, y] = getPointer(event, this);
+  function onClick(event: MouseEvent): void {
+    const [x, y] = getMapPoint(event);
     const cell = Pack.findCell(x, y);
     if (cell === undefined || pack.cells.h[cell] < 20) {
-      tip(tips.pickLand, false, "error");
+      toast(tips.pickLand, "error");
       return;
     }
 
     const id = ownerOf(cell);
     if (!id) {
-      tip(tips.nothingHere, false, "error");
+      toast(tips.nothingHere, "error");
       return;
     }
 
     if (!parent) {
       parent = id;
       drawEntity(id, "annex-parent", 0.3);
-      tip(tips.annexing(nameOf(id)), true);
+      StatusLine.pin("annex", tips.annexing(nameOf(id)));
       return;
     }
 
     if (id === parent) {
-      tip(tips.isParent(nameOf(id)), false, "error");
+      toast(tips.isParent(nameOf(id)), "error");
       return;
     }
 
     const reason = rejectReason?.(parent, id);
     if (reason) {
-      tip(reason, false, "error");
+      toast(reason, "error");
       return;
     }
 
@@ -129,7 +131,7 @@ export function createAnnexMode(config: AnnexModeOptions) {
     staged.clear();
     preview().remove();
     applyDefaultViewboxEvents();
-    clearMainTip();
+    StatusLine.unpin("annex");
     setRowsInert(false);
     ensureEl(buttonId).classList.remove("pressed");
   }

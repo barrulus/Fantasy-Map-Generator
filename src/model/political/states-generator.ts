@@ -6,6 +6,7 @@ import { EXPENSES, type Expense, noExpenses } from "@/data/expenses";
 import type { Label } from "@/model/annotations/labels-generator";
 import { Goods } from "@/model/economy/goods-generator";
 import { Pack } from "@/model/graph/pack-generator";
+import { Biomes } from "@/model/physical/biomes-generator";
 import { Emblems } from "@/model/political/emblems-generator";
 import { Names } from "@/model/society/names/names-generator";
 import { type LandSize, Toponyms } from "@/model/society/names/toponyms-generator";
@@ -13,6 +14,7 @@ import { Population } from "@/model/society/population-generator";
 import { Events, type RegimentRef } from "@/model/story/events";
 import { History, type RolledWar } from "@/model/story/history-generator";
 import { Tags } from "@/model/tags";
+import type { Burg } from "@/types/burg";
 import type { Emblem } from "@/types/emblems";
 import type { Meaning, Named } from "@/types/names";
 import { getMixedColor, getRandomColor, requireColor } from "@/utils/color-utils";
@@ -23,7 +25,7 @@ import { minmax, rn } from "@/utils/number-utils";
 import { getPolesOfInaccessibility } from "@/utils/path-utils";
 import { gauss, generateSeed, P, ra, rand, rw } from "@/utils/probability-utils";
 import { requireAdjustments, requireName, requireOneOf } from "@/utils/validation-utils";
-import { type Burg, Burgs } from "./burgs-generator";
+import { Burgs } from "./burgs-generator";
 import type { Regiment } from "./military-generator";
 import type { Province } from "./provinces-generator";
 import { Provinces } from "./provinces-generator";
@@ -62,6 +64,7 @@ export interface State {
   military?: Regiment[];
   provinces?: number[];
   alert?: number;
+  upkeep?: number; // set by the user, 0–1: overrides the computed upkeep
   economy: StateFinance;
   label?: Label;
   note?: string;
@@ -334,7 +337,7 @@ class StatesModule {
       Burgs.changeGroup(capital, null);
 
       const culture = capital.culture ?? 0;
-      const nomadic = [1, 2, 3, 4].includes(pack.cells.biome[capital.cell]);
+      const nomadic = Biomes.is(pack.cells.biome[capital.cell], "nomadic");
       const type = nomadic
         ? "Nomadic"
         : pack.cultures[culture].type === "Nomadic"
@@ -492,7 +495,7 @@ class StatesModule {
     const cellsCulture = cells.culture;
     const cellsFl = cells.fl;
     const packFeatures = pack.features;
-    const biomeCostTable = pack.biomes.map(biome => biome.cost);
+    const biomeCostTable = options.map.biomes.map(biome => biome.cost);
 
     while (queue.length) {
       const priority = queue.peekValue() as number;
@@ -533,9 +536,9 @@ class StatesModule {
 
         // biomeCost
         let biomeCost: number;
-        if (b === biomeEn) biomeCost = 10;
+        if (Biomes.isAlike(b, biomeEn)) biomeCost = 10;
         else if (isHunting) biomeCost = biomeCostTable[biomeEn] * 2;
-        else if (isNomadic && biomeEn > 4 && biomeEn < 10) biomeCost = biomeCostTable[biomeEn] * 3;
+        else if (isNomadic && Biomes.is(biomeEn, "forest")) biomeCost = biomeCostTable[biomeEn] * 3;
         else biomeCost = biomeCostTable[biomeEn];
 
         // heightCost
@@ -1403,13 +1406,17 @@ class StatesModule {
     diplomacy.push("x");
 
     const owned = new Set(stateCells);
+    const losing = new Set(stateCells.map(cell => cells.province[cell]));
     for (const cell of owned) {
       cells.state[cell] = i;
       cells.province[cell] = 0;
     }
     for (const burg of burgs) if (burg?.i && !burg.removed && owned.has(burg.cell)) burg.state = i;
-    for (const province of pack.provinces ?? [])
-      if (province.i && !province.removed && province.burg === capitalId) Burgs.seatProvince(province); // it left them
+    for (const province of pack.provinces ?? []) {
+      if (!province.i || province.removed) continue;
+      if (losing.has(province.i) && !cells.province.includes(province.i)) Provinces.remove(province.i);
+      else if (province.burg === capitalId) Burgs.seatProvince(province); // it left them
+    }
     capital.capital = 1;
     Burgs.changeGroup(capital, null);
 

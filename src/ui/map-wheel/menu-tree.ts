@@ -36,7 +36,11 @@ export interface LayerGroup {
 
 export const LAYER_GROUPS: LayerGroup[] = [
   { label: "Terrain", icon: "icon-mountain", layers: ["heightmap", "relief", "biomes", "rivers", "lakes", "ice"] },
-  { label: "Climate", icon: "icon-temperature-high", layers: ["temperature", "precipitation"] },
+  {
+    label: "Climate",
+    icon: "icon-temperature-high",
+    layers: ["temperature", "precipitation", "koppen", "winds", "currents"]
+  },
   {
     label: "Political",
     icon: "icon-flag",
@@ -48,7 +52,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
   {
     label: "Decoration",
     icon: "icon-paint-roller",
-    layers: ["texture", "grid", "coordinates", "compass", "scaleBar", "vignette", "cells"]
+    layers: ["texture", "grid", "coordinates", "compass", "scaleBar", "vignette", "cells", "frame"]
   }
 ];
 
@@ -157,7 +161,13 @@ const styleBranch = (): WheelNode =>
   node("Style", "icon-brush", {
     children: [
       node("Presets", "icon-paint-roller", {
-        children: STYLE_PRESETS.map(preset => node(title(preset), "icon-adjust", { run: applyStylePreset(preset) }))
+        children: ["Classic", "Artistic"].map((label, index) =>
+          node(label, "icon-brush", {
+            children: STYLE_PRESETS.slice(index * 15, index ? undefined : 15).map(preset =>
+              node(title(preset), "icon-adjust", { run: applyStylePreset(preset) })
+            )
+          })
+        )
       }),
       node("Style editor", "icon-sliders", { panel: { host: "styleContent", title: "Style" } }),
       node("Save as preset", "icon-plus", { run: click("addStyleButton") }),
@@ -191,6 +201,7 @@ export const TOOL_EDITORS: Tool[] = [
 
 export const TOOL_OVERVIEWS: Tool[] = [
   ["Chronicle", "icon-book", "openChronicleButton"],
+  ["Köppen", "icon-temperature-high", "overviewKoppenButton"],
   ["Features", "icon-map-o", "overviewFeaturesButton"],
   ["Burgs", "icon-star", "overviewBurgsButton"],
   ["Markers", "icon-map-pin", "overviewMarkersButton"],
@@ -228,6 +239,8 @@ export const TOOL_VIEW: Tool[] = [
 // Whole-map operations, unrelated to each other and to anything else. They were behind a "More"
 // catch-all, which is a label that says only "the author ran out of groups".
 export const TOOL_SINGLES: Tool[] = [
+  ["World", "icon-globe", "editWorldButton"],
+  ["Climate", "icon-temperature-high", "editClimateButton"],
   ["Submap", "icon-resize-small", "openSubmapTool"],
   ["Transform", "icon-move", "openTransformTool"],
   ["Advanced options", "icon-cog", "openAdvancedOptions"],

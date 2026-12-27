@@ -60,6 +60,7 @@ Terms every `pt-BR.json` string uses the same way. Rules for all catalogs are in
 | inequality / tax burden       | desigualdade / carga tributária; poll tax is “imposto por cabeça” |                                                     |
 | sector: rural / manufacturing / trade | campo / ofícios / comércio |                                                     |
 | economy type: agrarian / artisan / mercantile | agrária / artesã / mercantil |                                                     |
+| frame / band / trim (map border) | Moldura / Faixa / Friso | |
 
 ## Interface
 
@@ -80,3 +81,15 @@ Terms every `pt-BR.json` string uses the same way. Rules for all catalogs are in
 | Download                      | Baixar                     |                                                     |
 | Upload                        | Enviar                     |                                                     |
 | view-only                     | somente visualização       |                                                     |
+
+## Climate
+
+| English          | Translation          |
+| ---------------- | -------------------- |
+| Climate Editor   | Editor de clima      |
+| World Editor     | Editor de mundo      |
+| prevailing winds | Ventos predominantes |
+| monsoon          | Monção               |
+| gyre             | Giro oceânico        |
+| anomaly          | Anomalia             |
+| wind force       | Força do vento       |

@@ -1,12 +1,16 @@
+import { compressKoppen, expandKoppen, type KoppenClass } from "@/data/koppen";
 import { Goods } from "@/model/economy/goods-generator";
+import { Koppen } from "@/model/physical/climate/koppen";
 import { convertTemperature, getHeight } from "@/model/units";
 import { Dialog } from "@/ui/dialog/dialog";
-import { tip } from "@/ui/tooltips";
+import { pickKoppen } from "@/ui/dialog/koppen-picker";
+import { pickLimitation } from "@/ui/dialog/limitation-picker";
+import { toast } from "@/ui/toasts";
 import { Catalog, t } from "@/utils/i18n";
 import { ensureEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 
-type ParamType = "none" | "number" | "biomes" | "shore" | "featureType";
+type ParamType = "none" | "number" | "koppen" | "biome" | "shore" | "featureType";
 
 interface FnDef {
   id: string;
@@ -21,7 +25,8 @@ interface FnDef {
 interface DistCondition {
   fnId: string;
   negate: boolean;
-  biomeIds: number[];
+  koppen: KoppenClass[];
+  biomes: number[];
   shoreValues: string[];
   typeValues: string[];
   numberVal: string;
@@ -40,9 +45,15 @@ const SHORE_LEGEND = legend(
 
 const FN_DEFS: FnDef[] = [
   {
+    id: "koppen",
+    label: t("Köppen"),
+    paramType: "koppen",
+    description: t("Cells of specific Köppen classes")
+  },
+  {
     id: "biome",
     label: t("Biome"),
-    paramType: "biomes",
+    paramType: "biome",
     description: t("Cells in specific biomes")
   },
   {
@@ -80,6 +91,22 @@ const FN_DEFS: FnDef[] = [
     defaultVal: "5",
     description: t("Cells with average temperature at or below a value"),
     note: TEMPERATURE_LEGEND
+  },
+  {
+    id: "minPrec",
+    label: t("Min Precipitation"),
+    paramType: "number",
+    paramLabel: "Prec (mm)",
+    defaultVal: "700",
+    description: t("Cells with annual precipitation at or above a value")
+  },
+  {
+    id: "maxPrec",
+    label: t("Max Precipitation"),
+    paramType: "number",
+    paramLabel: "Prec (mm)",
+    defaultVal: "600",
+    description: t("Cells with annual precipitation at or below a value")
   },
   {
     id: "shore",
@@ -175,14 +202,16 @@ const FEATURE_TYPE_OPTIONS = [
   { value: "sinkhole", label: t("Sinkhole") }
 ];
 
+const getBiomeName = (id: number) => options.map.biomes[id]?.name ?? String(id);
+
 function createDefaultCondition(): DistCondition {
-  return { fnId: "biome", negate: false, biomeIds: [], shoreValues: [], typeValues: [], numberVal: "" };
+  return { fnId: "koppen", negate: false, koppen: [], biomes: [], shoreValues: [], typeValues: [], numberVal: "" };
 }
 
 function open(onApply: (distribution: string) => void, initialExpression = "") {
   const parsed = parseExpression(initialExpression);
   if (initialExpression && !parsed) {
-    tip(t("This distribution is too complex for the visual editor"), false, "error", 5000);
+    toast(t("This distribution is too complex for the visual editor"), "error");
     return; // a blank builder would replace it on Apply
   }
   const groups: DistCondition[][] = parsed ?? [[createDefaultCondition()]];
@@ -199,9 +228,15 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
         if (!c.numberVal) return "";
         inner = `${c.fnId}(${c.numberVal})`;
         break;
-      case "biomes":
-        if (!c.biomeIds.length) return "";
-        inner = `biome(${c.biomeIds.join(", ")})`;
+      case "koppen":
+        if (!c.koppen.length) return "";
+        inner = `koppen(${compressKoppen(c.koppen)
+          .map(name => `"${name}"`)
+          .join(", ")})`;
+        break;
+      case "biome":
+        if (!c.biomes.length) return "";
+        inner = `biome(${c.biomes.join(", ")})`;
         break;
       case "shore":
         if (!c.shoreValues.length) return "";
@@ -239,49 +274,30 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
     ensureEl<HTMLElement>("distHumanPreview").textContent = interpretDistribution(expr);
   }
 
+  function openKoppenPicker(cond: DistCondition, onApplied: () => void) {
+    pickKoppen({
+      title: t("Köppen"),
+      heading: t("Köppen classes"),
+      allowed: cond.koppen,
+      exact: true,
+      onApply: codes => {
+        cond.koppen = codes;
+        onApplied();
+      }
+    });
+  }
+
   function openBiomePicker(cond: DistCondition, onApplied: () => void) {
-    const pickerEl = document.createElement("div");
-
-    const grid = document.createElement("div");
-    grid.style.cssText =
-      "display:grid; grid-template-columns:1fr 1fr; gap:3px 16px; padding:2px 0; max-height:260px; overflow-y:auto;";
-
-    const entries: { id: number; cb: HTMLInputElement }[] = [];
-    pack.biomes
-      .filter(biome => !biome.removed)
-      .forEach(({ i: id, name, color }) => {
-        const label = document.createElement("label");
-        label.style.cssText = "display:flex; align-items:center; gap:5px; cursor:pointer;";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.className = "native";
-        cb.checked = cond.biomeIds.includes(id);
-        entries.push({ id, cb });
-        const dot = document.createElement("span");
-        dot.style.cssText = `display:inline-block; width:.7em; height:.7em; border-radius:50%;
-        flex-shrink:0; border:1px solid rgba(0,0,0,.15); background:${color || "#ccc"};`;
-        label.appendChild(cb);
-        label.appendChild(dot);
-        label.appendChild(document.createTextNode(name || `Biome ${id}`));
-        grid.appendChild(label);
-      });
-    pickerEl.appendChild(grid);
-
-    Dialog.message({
-      id: "distributionBiomes",
-      message: pickerEl,
-      title: t("Select Biomes"),
-      width: "34em",
-      buttons: [
-        { label: t("Cancel") },
-        {
-          label: t("Apply"),
-          onClick: () => {
-            cond.biomeIds = entries.filter(e => e.cb.checked).map(e => e.id);
-            onApplied();
-          }
-        }
-      ]
+    pickLimitation({
+      title: t("Biome"),
+      heading: t("Biomes"),
+      items: options.map.biomes.map(biome => ({ ...biome, i: biome.i + 1 })), // the picker skips id 0, the marine biome
+      allowed: cond.biomes.map(id => id + 1),
+      exact: true,
+      onApply: picked => {
+        cond.biomes = picked.map(i => i - 1).sort((a, b) => a - b);
+        onApplied();
+      }
     });
   }
 
@@ -391,21 +407,23 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
       wrap.appendChild(input);
       wrap.appendChild(lbl);
       container.appendChild(wrap);
-    } else if (def.paramType === "biomes") {
+    } else if (def.paramType === "koppen" || def.paramType === "biome") {
+      const isBiome = def.paramType === "biome";
+      const openPicker = isBiome ? openBiomePicker : openKoppenPicker;
       const summary = document.createElement("span");
       summary.className = "ded-picker-summary";
-      const refreshBiomeSummary = () => {
-        summary.textContent = cond.biomeIds.length
-          ? cond.biomeIds.map(id => pack.biomes[id]?.name || `Biome ${id}`).join(", ")
-          : "none";
+      const refreshSummary = () => {
+        const picked = isBiome ? cond.biomes.map(getBiomeName) : compressKoppen(cond.koppen);
+        summary.textContent = picked.join(", ") || "none";
+        if (!isBiome) summary.dataset.tip = picked.map(name => Koppen.getName(name)).join(", ");
       };
-      refreshBiomeSummary();
+      refreshSummary();
       const editBtn = document.createElement("button");
       editBtn.className = "icon-pencil ded-row-edit-btn";
-      editBtn.title = t("Select Biomes");
+      editBtn.title = t("Click to change");
       editBtn.addEventListener("click", () =>
-        openBiomePicker(cond, () => {
-          refreshBiomeSummary();
+        openPicker(cond, () => {
+          refreshSummary();
           updateOutput();
         })
       );
@@ -506,7 +524,8 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
 
     fnSel.addEventListener("change", () => {
       cond.fnId = fnSel.value;
-      cond.biomeIds = [];
+      cond.koppen = [];
+      cond.biomes = [];
       cond.shoreValues = [];
       cond.typeValues = [];
       const newDef = FN_DEFS.find(f => f.id === cond.fnId);
@@ -594,13 +613,15 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
     const paramSig =
       def.paramType === "none"
         ? ""
-        : def.paramType === "biomes"
-          ? "id, ..."
-          : def.paramType === "shore"
-            ? "ring, ..."
-            : def.paramType === "featureType"
-              ? '"type", ...'
-              : "value";
+        : def.paramType === "koppen"
+          ? '"class", ...'
+          : def.paramType === "biome"
+            ? "id, ..."
+            : def.paramType === "shore"
+              ? "ring, ..."
+              : def.paramType === "featureType"
+                ? '"type", ...'
+                : "value";
     return /*html*/ `
       <div class="ded-ref-card">
         <code class="ded-ref-code">${def.id}(${paramSig})</code>
@@ -757,8 +778,11 @@ function parseConditionStr(s: string): DistCondition | null {
     case "number":
       cond.numberVal = args[0] ?? "";
       break;
-    case "biomes":
-      cond.biomeIds = args.map(Number).filter(n => !Number.isNaN(n));
+    case "koppen":
+      cond.koppen = expandKoppen(args.map(a => a.replace(/['"]/g, "")));
+      break;
+    case "biome":
+      cond.biomes = args.map(Number);
       break;
     case "shore":
       cond.shoreValues = args;
@@ -813,7 +837,8 @@ export function interpretDistribution(dist: string): string {
     .replace(/\s*&&\s*/g, ` ${t("AND")} `)
     .replace(/\s*\|\|\s*/g, ` ${t("OR")} `)
     .replace(/!\s*/g, `${t("NOT")} `)
-    .replace(/biome\(([^)]+)\)/g, (_, raw) => anyOf(args(raw).map(id => pack.biomes[+id]?.name ?? id)))
+    .replace(/koppen\(([^)]+)\)/g, (_, raw) => anyOf(args(raw).map(name => Koppen.getName(name))))
+    .replace(/biome\(([^)]+)\)/g, (_, raw) => anyOf(args(raw).map(id => getBiomeName(+id))))
     .replace(/minHeight\((-?\d+(?:\.\d+)?)\)/g, (_, h) =>
       +h === 20 ? t("land") : t("height {{- height}} or above", { height: getHeight(+h) })
     )
@@ -825,6 +850,12 @@ export function interpretDistribution(dist: string): string {
     )
     .replace(/maxTemp\((-?\d+(?:\.\d+)?)\)/g, (_, temp) =>
       t("temperature {{- temperature}} or below", { temperature: convertTemperature(+temp) })
+    )
+    .replace(/minPrec\((\d+(?:\.\d+)?)\)/g, (_, mm) =>
+      t("precipitation {{- precipitation}} or above", { precipitation: `${mm} mm` })
+    )
+    .replace(/maxPrec\((\d+(?:\.\d+)?)\)/g, (_, mm) =>
+      t("precipitation {{- precipitation}} or below", { precipitation: `${mm} mm` })
     )
     .replace(/shore\(([^)]+)\)/g, (_, raw) => anyOf(args(raw).map(ring => SHORE_LABELS[ring] ?? ring)))
     .replace(/type\(([^)]+)\)/g, (_, raw) =>

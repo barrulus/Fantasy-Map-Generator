@@ -9,8 +9,8 @@ import { buildAirRoutes } from "@/model/physical/air-routes-generator";
 import { type River, Rivers } from "@/model/physical/river-generator";
 import type { TradeNode } from "@/model/physical/trade-network-generator";
 import { assignTradeRoles, buildLegGraph, routeTradeNetwork } from "@/model/physical/trade-network-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { Tags } from "@/model/tags";
+import type { Burg } from "@/types/burg";
 import { isLand } from "@/utils/height-utils";
 import { getAdjective, replaceWholeWord } from "@/utils/language-utils";
 import { log } from "@/utils/logger";
@@ -289,13 +289,15 @@ const suffixes: Record<string, Record<string, number>> = {
   }
 };
 
+export type RoutePoint = [x: number, y: number, cellId: number];
+
 export interface Route {
   i: number;
   name?: string;
   group: string; // upstream widened this from a literal union to allow custom route groups
   type?: string;
   feature: number;
-  points: number[][]; // [x, y, cellId]. TODO: type properly
+  points: RoutePoint[];
   cells?: number[];
   merged?: boolean;
   length?: number;
@@ -334,6 +336,7 @@ type RiverRun = {
 };
 
 class RoutesModule {
+  private impassable?: Uint8Array;
   private riverEdges: Map<number, Map<number, RiverEdge>> = new Map();
   private riversById: Map<number, River> = new Map();
   private riverGeometryCache: Map<number, { points: Point[]; anchorIndices: number[] }> = new Map();
@@ -388,6 +391,19 @@ class RoutesModule {
     }
 
     return links;
+  }
+
+  /** Mask of the cells of impassable zones: no route or land journey crosses them */
+  getImpassableCells(): Uint8Array {
+    const mask = new Uint8Array(pack.cells.h.length);
+    for (const zone of pack.zones ?? []) {
+      if (zone.impassable) for (const cell of zone.cells) mask[cell] = 1;
+    }
+    return mask;
+  }
+
+  private refreshImpassable(): void {
+    this.impassable = pack.zones?.some(zone => zone.impassable) ? this.getImpassableCells() : undefined;
   }
 
   private sortBurgsByFeature(burgs: Burg[]) {
@@ -573,10 +589,12 @@ class RoutesModule {
     // penalise coastal cells so the path stays offshore in deep water.
     const tradeWater = routeType === "trade";
 
-    function getLandPathCost(current: number, next: number) {
-      if (pack.cells.h[next] < 20) return Infinity;
+    const impassable = this.impassable;
 
-      const habitability = pack.biomes[pack.cells.biome[next]].habitability;
+    function getLandPathCost(current: number, next: number) {
+      if (pack.cells.h[next] < 20 || impassable?.[next]) return Infinity;
+
+      const habitability = options.map.biomes[pack.cells.biome[next]].habitability;
       if (!habitability) return Infinity;
 
       const distanceCost = distanceSquared(pack.cells.p[current], pack.cells.p[next]);
@@ -600,7 +618,7 @@ class RoutesModule {
     // Only water routes wrap across the seam, so only the water cost uses
     // wrapDistanceSquared; getLandPathCost stays on plain distanceSquared.
     function getWaterPathCost(current: number, next: number) {
-      if (pack.cells.h[next] >= 20) return Infinity;
+      if (pack.cells.h[next] >= 20 || impassable?.[next]) return Infinity;
       if (grid.cells.temp[pack.cells.g[next]] < MIN_PASSABLE_SEA_TEMP) return Infinity;
 
       const distanceSq = wrapDistanceSquared(pack.cells.p[current], pack.cells.p[next], wrap, options.map.graph.width);
@@ -824,6 +842,7 @@ class RoutesModule {
 
   /** Cell chain of a water path between two cells, or null when they are not connected by sea */
   findWaterPath(start: number, exit: number): number[] | null {
+    this.refreshImpassable();
     const getCost = this.createCostEvaluator({ isWater: true, connections: new Set<number>() });
     const wrap = isWrapEnabled();
     const seaAdjacency = wrap ? this.buildSeaAdjacency() : undefined;
@@ -1586,7 +1605,7 @@ class RoutesModule {
         cells,
         cells.map(cellId => points[cellId])
       );
-    const data = cells.map(cellId => [...points[cellId], cellId]);
+    const data: RoutePoint[] = cells.map(cellId => [...points[cellId], cellId]);
 
     // resolve sharp angles
     if (group !== "searoutes") {
@@ -1764,6 +1783,7 @@ class RoutesModule {
   }
 
   generate(lockedRoutes: Route[] = [], randomSeed?: number) {
+    this.refreshImpassable();
     Math.random = Alea(randomSeed ?? options.map.seed);
     this.buildRiverEdges();
     const connections = new Set<number>();
@@ -1844,6 +1864,7 @@ class RoutesModule {
   // assignTradeRoles inside generateTradeNetwork skips tradeRoleManual burgs, so
   // manual overrides survive the rebuild.
   rebuildTradeRoutes(): void {
+    this.refreshImpassable();
     log.time("rebuildTradeRoutes");
 
     pack.routes = pack.routes.filter(r => r.group !== "traderoutes");
@@ -1865,6 +1886,7 @@ class RoutesModule {
 
   // connect cell with routes system by land
   connect(cellId: number): Route | undefined {
+    this.refreshImpassable();
     const getCost = this.createCostEvaluator({
       isWater: false,
       connections: new Set<number>()
@@ -1961,6 +1983,7 @@ class RoutesModule {
     const isAir = group === "airroutes";
     if (!isAir && (from.flying || to.flying)) throw new Error("Flying burgs require an air route");
     const isWater = group === "searoutes";
+    if (!isAir && !isWater) this.refreshImpassable();
     const cells = isAir
       ? [from.cell, to.cell]
       : isWater
@@ -1973,7 +1996,7 @@ class RoutesModule {
           );
     if (!cells) throw new Error(`There is no ${isWater ? "water" : "land"} path from burg ${from.i} to burg ${to.i}`);
 
-    const points = isAir
+    const points: RoutePoint[] = isAir
       ? [
           [from.x, from.y, from.cell],
           [to.x, to.y, to.cell]
@@ -2010,13 +2033,13 @@ class RoutesModule {
   create(points: number[][], group: string): number {
     requireOneOf(group, Object.keys(styles.routes.groups), "The group");
     if (!Array.isArray(points) || points.length < 2) throw new Error("A route needs at least 2 points");
-    const routePoints = points.map(point => {
+    const routePoints = points.map((point): RoutePoint => {
       if (!Array.isArray(point)) throw new Error("A route point is [x, y]");
       const [x, y] = point;
       return [rn(x, 2), rn(y, 2), Pack.requireCell(x, y)];
     });
     const i = this.getNextId();
-    pack.routes.push({ i, group, feature: pack.cells.f[routePoints[0][2]], points: routePoints, tags: [] } as Route);
+    pack.routes.push({ i, group, feature: pack.cells.f[routePoints[0][2]], points: routePoints, tags: [] });
     this.link(routePoints, i);
     return i;
   }
@@ -2242,7 +2265,7 @@ class RoutesModule {
 }
 
 /** The points of two routes that share an endpoint, as one route; null when they share none */
-export function mergeRoutePoints(routePoints: number[][], joinedPoints: number[][]): number[][] | null {
+export function mergeRoutePoints(routePoints: RoutePoint[], joinedPoints: RoutePoint[]): RoutePoint[] | null {
   if (!routePoints.length || !joinedPoints.length) return null;
 
   const routeStart = routePoints.at(0)?.[2];

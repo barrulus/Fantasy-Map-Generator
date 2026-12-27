@@ -54,7 +54,10 @@ class PackModule {
 
           const dist2 = (y - points[e][1]) ** 2 + (x - points[e][0]) ** 2;
           if (dist2 < splitDistance2) continue; // too close to each other
-          addNewPoint(i, rn((x + points[e][0]) / 2, 1), rn((y + points[e][1]) / 2, 1), height);
+
+          const mx = rn((x + points[e][0]) / 2, 1);
+          const my = rn((y + points[e][1]) / 2, 1);
+          addNewPoint(i, mx, my, height);
         }
       }
     }

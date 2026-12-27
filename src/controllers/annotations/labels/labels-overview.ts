@@ -17,9 +17,9 @@ import {
   renderEditorPagination,
   type TableView
 } from "@/ui/dialog/table";
+import { Camera } from "@/ui/map/camera";
 import { highlightElement } from "@/ui/map/highlight";
-import { zoomTo } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -308,7 +308,7 @@ function highlightLabel(element: HTMLElement, id?: string): void {
   if (labelEl) highlightElement(labelEl, 2);
   else {
     const label = getLineLabel(element);
-    if (label) zoomTo(...label.anchor, 6, 2000);
+    if (label) Camera.zoomTo(...label.anchor, 6, 2000);
   }
 }
 
@@ -344,11 +344,9 @@ function assignGroup(labels: LabelData[], groupName: string): void {
     for (const { type, entityId } of labels) Labels.setGroup(type, entityId, groupName);
     Layers.draw("labels");
     refresh();
-    tip(
+    toast(
       t("Labels assigned to the “{{group}}” group: {{labels}}", { group: groupName, labels: labels.length }),
-      false,
-      "success",
-      4000
+      "success"
     );
   };
 
@@ -427,10 +425,10 @@ function toggleSelectAll(): void {
 
 function applyBulkAssignment(): void {
   const labels = getSelectedLabels();
-  if (!labels.length) return void tip(t("Select at least one label"), false, "error");
+  if (!labels.length) return void toast(t("Select at least one label"), "error");
 
   const group = ensureEl<HTMLSelectElement>("labelsBulkGroup").value;
-  if (group === ALL) return void tip(t("Define a label group to assign the labels to"), false, "error");
+  if (group === ALL) return void toast(t("Define a label group to assign the labels to"), "error");
 
   assignGroup(labels, group);
 }

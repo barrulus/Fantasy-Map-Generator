@@ -28,7 +28,7 @@ devtools show its styles on the element itself.
 4. **Static shell markup** (`src/index.html`) stays bare: ids, classes and data attributes. It keeps
    only the loading screen, start states (`display: none`, `opacity: 0`) and the map's SVG `<defs>`
    (patterns, masks, markers); no new styles go there. The module that runs an element owns its stylesheet —
-   the options panel in `app/chrome/options-panel.ts`, the tip line in `ui/tooltips.ts` and the notes
+   the options panel in `app/chrome/options-panel.ts`, the status line in `ui/status-line.ts` and the notes
    box in `ui/map/map-tooltip.ts`; an element only one module uses is created there, as `app/shell.ts`
    does with the drop overlay.
 5. **`src/index.css`** holds the theme tokens, element defaults (`input`, `select`, `button`…), the
@@ -43,7 +43,7 @@ as `style="${LABEL}"`), no d3 `.style(…)` / `.attr("style", …)`, no `element
 in a `<style>` block or its component's stylesheet. Code sets a style only for a value it computes
 (a position, a size from data) or to show and hide.
 
-Not CSS files: a co-located `.css` import is for third-party sheets (`quill`, `driver.js`).
+Not CSS files: a co-located `.css` import is for third-party sheets (`quill`).
 
 ### Moving a rule
 
@@ -68,8 +68,8 @@ Use them in inline styles: `style="border-bottom: 1px solid var(--dark-solid)"`.
 | `--bg-dialogs`    | dialog background                           |
 | `--sans-serif`, `--serif`, `--monospace` | font stacks          |
 
-Layout variables: `--px` is one screen pixel in map units on the map's control containers
-([architecture](./architecture.md#sizes-under-zoom)); `--table-columns` is an editor table's
+Layout variables: `--px` is the unit of the map's editing handles and measurers, a screen pixel at scale 1
+([map layers](./map-layers.md#sizes-under-zoom)); `--table-columns` is an editor table's
 grid tracks, set by `ui/dialog/table.ts`.
 
 Fixed colors: text `#333`, secondary text `#666`, money gained `#1b7a43` and spent `#a34a14`
@@ -84,7 +84,7 @@ Fixed colors: text `#333`, secondary text `#666`, money gained `#1b7a43` and spe
 - **Secondary text** is `font-size: 0.9em`, often italic and `#666`: totals, hints, units.
 - **Icons** are the `icon-*` font classes (`assets/icons.css`). A clickable icon is a `<span>` with
   `class="icon-x pointer"` and a `data-tip`.
-- **Tooltips** are `data-tip="…"` on the element (`ui/tooltips.ts`), never `title`.
+- **Tooltips** are `data-tip="…"` on the element or an ancestor (`ui/hover-tooltip.ts`), never `title`.
 - **Labels and values** in an entity editor are rows of `<div class="label">` then the value; the
   dialog's `<style>` sets the label width: `#lakeEditor div.label { display: inline-block; width: 7em }`.
 
@@ -121,6 +121,25 @@ share one class contract:
 Tables with columns are built with the same module (`initEditorTable`, `renderEditorHeader`,
 `EditorColumn`), which sets the grid tracks and column visibility.
 
+#### Actions column
+
+The column controls (the `icon-sliders` button) sit in the header of the last visible column, so
+the last column of every table is a separate short one, never a data column:
+
+- `width: "1.4em"` and `permanent: true`, so it cannot be hidden and the controls never move onto a
+  data column;
+- it holds a row action (`remove`, `locate`, `note`, `edit`…) when the rows have one;
+- when the rows have no action it is still there, empty: `{ key: "actions", width: "1.4em", permanent: true }`
+  with no cell in the rows.
+
+```ts
+const columns: EditorColumn<Era>[] = [
+  { key: "name", label: t("Era"), width: "14em", permanent: true },
+  { key: "levels", label: t("Levels"), width: "5em" },
+  { key: "actions", width: "1.4em", permanent: true }
+];
+```
+
 ### Markup helpers
 
 `ui/dialog/dialog-helpers.ts`: `noteButton`, `noteIcon` and `nameEditButton` return the markup of
@@ -138,10 +157,18 @@ the box:
 `class="native"` on a checkbox input keeps the browser's box in the theme color, for checkboxes in
 table cells. A checkbox input with neither is hidden.
 
+### Messages
+
+- `toast(message, type?)` (`ui/toasts.ts`): action results, warnings and input mistakes; errors stay until clicked.
+- `showError(error, context?)` (`ui/error-dialog.ts`): a failed operation.
+- `StatusLine.pin(key, …)` / `unpin(key)` (`ui/status-line.ts`): the hint of the mode that is on. The line at the
+  bottom otherwise tells what the pointer is over on the map.
+- `data-tip` on an element outside the map: the floating tooltip by the pointer (`ui/hover-tooltip.ts`).
+
 ### Map editing handles
 
 `ui/map/control-points.ts`: `addControlPoints()` and `addControlCells()` add the path editors'
-draggable points and the cells their path crosses on the debug layer.
+draggable points and the cells their path crosses on the controls layer.
 
 ### Custom elements
 

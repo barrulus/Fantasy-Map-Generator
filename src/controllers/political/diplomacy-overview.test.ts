@@ -22,7 +22,6 @@ vi.mock("@/utils/path-utils", async importOriginal => ({
   ...(await importOriginal<typeof import("@/utils/path-utils")>()),
   getVertexPath: (cells: number[]) => `M${cells.join()}`
 }));
-vi.mock("@/ui/tooltips", () => ({ tip: vi.fn(), clearMainTip: vi.fn(), loadingTip: { start: vi.fn(), end: vi.fn() } }));
 vi.mock("@/ui/map/viewbox-events", () => ({
   applyDefaultViewboxEvents: vi.fn(() => select("#viewbox").on("click", null).on(".drag", null))
 }));
@@ -97,7 +96,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = `<div id="dialogs"></div>
     <svg><g id="viewbox"><g id="statesBody" data-group="statesBody"><path id="state1" d="M1,0" /><path id="state2" d="M2,0" /><path id="state3" d="M3,0" /></g>
-    <g id="statesHalo" data-group="statesHalo"></g><g id="debug" data-layer="debug"></g></g></svg>`;
+    <g id="statesHalo" data-group="statesHalo"></g><g id="controls" data-layer="controls"></g></g></svg>`;
   states = [
     { i: 0, name: "Neutrals", diplomacy: [] },
     { i: 1, name: "One", fullName: "State One", diplomacy: ["x", "x", "Rival", "Neutral", "x"] },

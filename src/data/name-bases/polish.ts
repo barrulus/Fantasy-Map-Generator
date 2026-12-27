@@ -625,8 +625,8 @@ export const polish: WrittenNameBase = {
   rules: [
     { match: "(.)\\1+", replace: "$1" },
     String.raw`
-^([^ ]+) (trzy|dwa|dwie|pięć|siedem|dziewięć|dziesięć|sto|tysiąc)$ => $2 $1 | join
-(dwu|trój|pięcio|siedmio)\+(?:no|nica|nik|'y)$ => $1+gród | join
+^([^ ]+) (trzy|cztery|dwa|dwie|pięć|siedem|dziewięć|dziesięć|sto|tysiąc)$ => $2 $1 | join
+(dwu|trój|cztero|pięcio|siedmio)\+(?:no|nica|nik|'y)$ => $1+gród | join
 (?<=[kg])o'\+(?:no|'y)$ => ie | join
 io'\+(?:no|'y)$ => ie | join
 o'\+(?:no|'y)$ => e | join
@@ -840,7 +840,7 @@ sh => sz | foreign
 c(?=[eiy]) => k | foreign`
   ],
   // a noun's gender shows in its ending; velar, soft and l stems take theirs from the join rules
-  grammar: String.raw`
+  grammar: `
 f: a$
 pl: (?:[iy]|[iy]ce|lce)$
 n: [oeę]$
@@ -1264,6 +1264,7 @@ wonder: dziwn^ 3, cudn* 2
 # numerals
 two: dwu+, Dwa/few 2, Dwie/fewf 2
 three: trój+, Trzy/few 3, Trzy/fewf 3
+four: cztero+, Cztery/few 2, Cztery/fewf 2
 five: Pięć/many 2, pięcio+
 seven: siedmio+ 2, Siedem/many 2
 nine: Dziewięć/many

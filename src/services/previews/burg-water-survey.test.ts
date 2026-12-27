@@ -3,8 +3,8 @@ import { Coastline } from "@/model/physical/coastline-generator";
 import "@/model/physical/river-generator";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Rivers } from "@/model/physical/river-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { surveyBurgWater } from "@/services/previews/burg-water-survey";
+import type { Burg } from "@/types/burg";
 
 afterEach(() => {
   vi.unstubAllGlobals();

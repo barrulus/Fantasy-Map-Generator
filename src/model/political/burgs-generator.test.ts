@@ -1,6 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Routes } from "@/model/economy/routes-generator";
-import type { Burg } from "@/model/political/burgs-generator";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Pack } from "@/model/graph/pack-generator";
 import {
   Burgs,
   Burgs as BurgsModel,
@@ -531,8 +530,8 @@ describe("BurgsModule.assignPorts — river-bank shift", () => {
     expect(burg.x === 5 && burg.y === 5).toBe(false);
   });
 
-  it("keeps the burg on its cell centre when the shift would cross into a neighbor", () => {
-    // cell 3 is 0.4 away from cell 2, closer than the 0.6 shift: the shifted burg would lie in cell 3
+  it("keeps the burg in its cell when the bank lies past a neighbor", () => {
+    // cell 3 is 0.4 away from cell 2, closer than the bank: the burg stops at the cell edge
     globalThis.pack = {
       burgs: [0 as any, { i: 1, cell: 2, x: 10, y: 10, capital: 0 }],
       cells: {
@@ -553,13 +552,14 @@ describe("BurgsModule.assignPorts — river-bank shift", () => {
       },
       features: [null],
       vertices: { c: [], p: [] },
-      rivers: [{ i: 10, cells: [1, 2] }]
+      rivers: [{ i: 10, cells: [1, 2], widthFactor: 5, sourceWidth: 0 }]
     } as any;
 
     Burgs.assignPorts();
 
     const burg = globalThis.pack.burgs[1];
-    expect([burg.x, burg.y]).toEqual([10, 10]);
+    expect(Pack.findCell(burg.x, burg.y)).toBe(2);
+    expect([burg.x, burg.y]).not.toEqual([10, 10]);
   });
 });
 
@@ -743,95 +743,5 @@ describe("BurgsModule.generate", () => {
     Burgs.generate();
 
     expect(globalThis.pack.burgs).toEqual([0]);
-  });
-});
-
-describe("BurgsModule.getPreview — Watabou river and coast", () => {
-  const params = async (burg: Pick<Burg, "cell"> & Partial<Burg>) => {
-    const { link, preview } = await Burgs.getPreview({
-      i: 1,
-      x: 0,
-      y: 0,
-      name: "Vel",
-      population: 10,
-      group: "city",
-      ...burg
-    });
-    expect(preview).toBe(`${link}&preview=1`);
-    return new URL(link!).searchParams;
-  };
-
-  beforeEach(async () => {
-    vi.stubGlobal("options", {
-      map: {
-        seed: "1",
-        units: { population: { scale: 1000, urbanization: { rate: 1, density: 10 } } },
-        burgs: {
-          groups: [
-            { name: "city", preview: "watabou-city" },
-            { name: "village", preview: "watabou-village" }
-          ]
-        }
-      }
-    });
-    Object.assign(Routes, { isCrossroad: () => false, getConnectivityRate: () => 0 });
-    vi.stubGlobal("grid", { cells: { temp: [20] } });
-    // River 5 passes coastal cell 1 and meets the sea at cell 2; cell 4 is a riverless coast.
-    vi.stubGlobal("pack", {
-      cells: {
-        r: [5, 5, 5, 0, 0],
-        haven: [0, 3, 3, 0, 3],
-        biome: [6, 6, 6, 0, 6],
-        f: [0, 0, 0, 1, 0],
-        g: [0, 0, 0, 0, 0],
-        conf: [0, 0, 0, 0, 0],
-        p: [
-          [0, 0],
-          [0, 0],
-          [1, 0],
-          [1, 1],
-          [2, 0]
-        ]
-      },
-      features: [{ cells: 4 }],
-      rivers: [{ i: 5, mouth: 2 }]
-    });
-    await import("@/model/political/burgs-generator");
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("still uses FMG urban density to size Watabou cities", async () => {
-    const city = { cell: 0, port: 0 };
-    const before = await params(city);
-    options.map.units.population.urbanization.density = 20;
-    const after = await params(city);
-    expect(Number(after.get("size"))).toBeLessThan(Number(before.get("size")));
-    expect(after.get("population")).toBe(before.get("population"));
-  });
-
-  it.each([
-    { name: "coastal port before the river mouth", cell: 1, port: 3, river: "1", coast: "1" },
-    { name: "coastal port at the river mouth", cell: 2, port: 3, river: "1", coast: "1" },
-    { name: "inland river port", cell: 0, port: 3, river: "1", coast: "0" },
-    { name: "coastal river burg with its harbor disabled", cell: 1, port: 0, river: "1", coast: "0" },
-    { name: "coastal port without a river", cell: 4, port: 3, river: "0", coast: "1" },
-    { name: "riverless burg with its harbor disabled", cell: 4, port: 0, river: "0", coast: "0" }
-  ])("keeps city water features for a $name", async ({ cell, port, river, coast }) => {
-    const query = await params({ cell, port });
-    expect(query.get("river")).toBe(river);
-    expect(query.get("coast")).toBe(coast);
-    expect(query.has("sea")).toBe(coast === "1");
-  });
-
-  it.each([
-    { name: "coastal port before the river mouth", cell: 1, port: 3, water: "estuary" },
-    { name: "coastal port at the river mouth", cell: 2, port: 3, water: "estuary" },
-    { name: "coastal river burg with its harbor disabled", cell: 1, port: 0, water: "estuary" },
-    { name: "inland river port", cell: 0, port: 3, water: "river" },
-    { name: "coastal port without a river", cell: 4, port: 3, water: "coast" }
-  ])("keeps village water features for a $name", async ({ cell, port, water }) => {
-    const tags = (await params({ cell, port, group: "village" })).get("tags")!.split(",");
-    expect(tags.filter(tag => ["estuary", "river", "coast"].includes(tag))).toEqual([water]);
   });
 });

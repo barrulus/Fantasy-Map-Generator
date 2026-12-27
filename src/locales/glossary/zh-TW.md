@@ -41,6 +41,19 @@ catalog's terms are in [zh.md](zh.md); this file lists where Taiwan usage differ
 | console (developer)          | 控制台          | 主控台                      |
 | living standards             | 生活水平         | 生活水準                     |
 | Gini coefficient             | 基尼系数         | 吉尼係數                     |
+| frame / band / trim (map border) | 边框 / 带饰 / 镶边 | 邊框 / 帶飾 / 鑲邊        |
 
 Terms that match Simplified in Taiwan too (生成, 更改, 配置, 文件 for documentation, 單元格 for cell)
 are kept as in `zh.md`.
+
+## Climate
+
+| English          | Translation |
+| ---------------- | ----------- |
+| Climate Editor   | 氣候編輯器       |
+| World Editor     | 世界編輯器       |
+| prevailing winds | 盛行風         |
+| monsoon          | 季風          |
+| gyre             | 環流          |
+| anomaly          | 氣候異常        |
+| wind force       | 風力          |

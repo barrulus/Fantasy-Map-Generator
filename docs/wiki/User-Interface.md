@@ -95,19 +95,14 @@ In general, whoever wants to generate a map with fixed characteristics, he shoul
 
 The map, that can be presented in several view mode.
 
-Click an element on the map to open its editor. Right-click a spot to open the context menu: it lists everything at that spot across all layers — what is drawn there first (emblems, relief icons, ice, goods and measurers included), then what the cell holds (burg, river, routes, markers, zones, journeys, regiments, its resource and the goods its burg produces) and the areas it belongs to (feature, market, province, state, culture, religion, biome). Click a row to open its editor or, for an entity without one, to show it on the map. Rows on hidden layers are dimmed; clicking one turns its layer on and shows the entity. With your own AI key or a local model connected, **What's there?** asks the [Assistant](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Assistant) about the place. Shift + right-click opens the browser's own menu. The menu doesn't open in customization modes such as heightmap editing or annexing.
+Click an element on the map to open its editor. Right-click a spot to open the context menu: it lists everything at that spot across all layers — what is drawn there first (emblems, relief icons, ice, goods and measurers included), then what the cell holds (burg, river, routes, markers, zones, journeys, regiments, its resource and the goods its burg produces) and the areas it belongs to (feature, market, province, state, culture, religion, biome). Click a row to open its editor or, for an entity without one, to show it on the map. Rows on hidden layers are dimmed; clicking one turns its layer on and shows the entity. When a regiment is there, **Attack foreign regiment** picks it and waits for a click on the regiment to attack, see [Battle Simulator](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Battle-Simulator). With your own AI key or a local model connected, **What's there?** asks the [Assistant](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Assistant) about the place. Shift + right-click opens the browser's own menu. The menu doesn't open in customization modes such as heightmap editing or annexing.
 
-### Bottom label tooltip
+### Tooltips, status line and messages
 
-When moving over a certain element (on the map or in the windows), a description of it will appear below.
-
-In addition, if it is relevant, a description of what can be done with the control will appear.
-
-In addition, if it is relevant, a shortcut for activating the control will appear.
-
-For example, when going over the layer control of the rivers:
-
-![image](https://github.com/user-attachments/assets/edc9e00f-70a0-4e6a-89cd-f8bf0545a0c3)
+- **Tooltip.** Hover a control to see what it does in a small box next to the pointer, with its keyboard shortcut if it has one. On a touch screen, tap a control to see its tooltip for a few seconds.
+- **Status line.** The line at the bottom of the screen describes what the pointer is over on the map: a burg, a label, a route or another map element, else the active data layer's value in the cell: biome, height, temperature, precipitation, population, culture, religion, or state and province. When the pointer is over nothing to describe, it shows the hint of the tool in use, such as how to paint or where to click to add a burg.
+- **Messages.** The result of an action or a warning shows above the status line for a few seconds. An error stays until you click it. Hover a message to keep it on screen, click it to close it.
+- **Errors.** When an operation fails, an _Error_ window says what went wrong. Its _Copy_ button puts the details on the clipboard, ready for a [bug report](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Reporting-bugs-and-ideas).
 
 ### Opening the tab menu
 
@@ -180,6 +175,12 @@ Note: Generator uses pop-up window to download files. Please ensure your browser
 
 There is also a buttons to download a zip of several tiles (in a separate png file) of the map. After click the tile button, a new window will pop up, allowing the user to select number of Columns and Rows.
 
+### Export Atlas page
+
+A one-page sheet on a state, a province or a burg, or on all of them at once: arms, main figures, a big map as it looks now and small thematic maps. Open it from the Export menu or with the print button in the State, Province and Burg editors, and choose what the page holds.
+
+Save it as **.png** or **.html**, or **Print** it. To get a PDF, press **Print** and choose _Save as PDF_ instead of a printer.
+
 ### Export to GeoJSON
 
 There are several buttons for downloading data in GeoJSON format: cells, routes, rivers, markers, or zones.
@@ -238,7 +239,7 @@ For example, the "Rivers" layer will display the rivers on the map. Clicking aga
 
 Some full-map layers, such as Heightmap, Biomes, and Texture, compete for the same visual area; opacity, clipping, and layer order determine how they combine.
 
-The sort button at the end of the *Layers preset* row opens the layer order, where you drag the layers to change their display order.
+The sort button at the end of the _Layers preset_ row opens the layer order, where you drag the layers to change their display order.
 
 When a certain layer is pressed, and you hover over some element in the map that is relevant to the layer, the lower label will display relevant information. For example, if the Heightmap layer is on, hovering over a cell will display its height.
 
@@ -264,6 +265,8 @@ Note: their opacity and clipping can be changed in the Style tab.
 
 Religion, Cultures, States, and Temperature are generally semi-opaque overlays and can be combined, subject to their styles and layer order.
 
+**Winds** and **Currents** are animated: moving trails show where the wind blows and how the sea currents run. Winds, Currents, Temperature and Precipitation show the map's current date by default, or the year or any month, picked under **Month** in the Style panel of any of them; of a current only the drift with the wind changes with the month. The line at the bottom says what each value is for: _Year_, a month or the date. The colour tells what a flow carries: a wind is wet (it brings rain) or dry, a current warm or cold for its latitude, or neutral where it is neither; the colours are set in the Style panel, where **Color by** can also colour the winds by their force. **Shading** in the Currents style also shades the sea in these colours, deeper the more the currents change it; it is off by default. **Shading** in the Winds style shades the stormiest parts of the map, storms and hurricanes each in its own colour, and the calm seas in a third; it is on by default. While Winds is on, the line at the bottom names the wind under the pointer: where it comes from and its force on the Beaufort scale, and with the shading on also _Storms_, _Hurricanes_ or _Calms_ over a shaded place. The animation pauses in the 3D view and while a map is edited, and exported images show the flows as lines with arrows. To see the arrows on screen instead of the animation, set **Display** to **Arrows** in the Style panel of each layer. The four _Climate_ presets show Temperature, Precipitation, Winds and Currents one at a time.
+
 These layers are drawn on the entire map, but they do not completely hide the above 3 layers, and they can work with each other without full hiding.
 
 ## Presets
@@ -272,13 +275,13 @@ A dropdown that displays a set of predefined layers.
 
 For example, the group of layers called "political map", contains (and toggle) the layers of the states, borders, rivers, etc.
 
-Available presets: Political map, Cultural map, Religions map, Provinces map, Biomes map, Heightmap, Physical map, Places of interest, Goods and production, Trade map, Military map, Emblems and Pure landmass.
+Available presets: Political map, Cultural map, Religions map, Provinces map, Heightmap, Physical map, Climate: Köppen classes, Climate: Biomes, Climate: Temperature, Climate: Precipitation, Climate: Winds, Climate: Currents, Places of interest, Goods and production, Trade map, Military map, Emblems and Pure landmass.
 
 ## Biomes
 
 This layer shows the division of the land into biomes.
 
-When this layer is on, when hovering a cell, its biome will be displayed in the tooltip. Biome is a term from the field of ecology that describes a large-scale ecosystem that is characterized by environmental conditions such as climate, the type of soil, and the flora and fauna that characterize it. For example, tropical rainforests, deserts, tundra, savannas, etc. Each of the biomes is characterized by a unique ecosystem of living species found in it naturally and in the environmental conditions that prevail there.
+When this layer is on, when hovering a cell, its biome will be displayed in the status line at the bottom. Biome is a term from the field of ecology that describes a large-scale ecosystem that is characterized by environmental conditions such as climate, the type of soil, and the flora and fauna that characterize it. For example, tropical rainforests, deserts, tundra, savannas, etc. Each of the biomes is characterized by a unique ecosystem of living species found in it naturally and in the environmental conditions that prevail there.
 
 Default biomes, in generator order:
 
@@ -300,7 +303,9 @@ Biomes, their colors, habitability and movement cost can be edited in the Biomes
 
 Hills, mountains and any other relief placed by elevation follow the relief rules, opened with the mountain button in the Biomes Editor or the Relief Editor. Each rule has a height range, an optional temperature range in °C (an empty bound is open), the biomes it applies to (all by default, so e.g. desert hills can differ from forest hills), an icon size that grows with height, and its own relief pool. A land cell takes the first rule it matches, top to bottom (drag a rule by its handle to reorder); a cell no rule claims takes its biome's pool. Click a rule's relief to edit its pool, the size of each entry and the rule's size range; its sample grows the icons from the rule's lowest height on the left to its highest on the right. Rules are kept when a new map is generated. Editing them changes nothing on the map until you press the re-place button, which re-places the relief on every cell a rule claims.
 
-In general, the biomes are derived from the topographical map (which can be edited in tools or options), and from the temperature (which can be edited in the World Configurator: Options → Configure → Climate).
+In general, the biomes are derived from the topographical map (which can be edited in tools or options), and from the temperature and precipitation (which can be edited in the Climate Editor: Options → Configure → Climate). The **Biome Rules** button of the Biomes Editor opens the rules of each biome: the land it is given when biomes are generated. A biome has one or more rules and is given the land that meets any of them. A rule can ask for Köppen climate classes, a height range, a temperature range in °C a precipitation range in mm a year (an empty bound is open) and water the cell touches: an ocean or a lake beside it or a river through it, any of those you pick. The land must meet all the rule asks for. For example, a mangrove biome can ask for hot, low and wet land by the ocean, and a floodplain for low land with a river. Press the plus on the last line of a biome to add one more rule and the bin to remove one: so a biome can ask for more rain in a warmer climate. By default each biome has the climate classes that suit it, and the grass, rainforest and wetland biomes also a precipitation range, so the biomes follow the climate and its dry and wet ends differ. Where land meets the rules of several biomes, the rule that asks the most wins (so wetland, which asks for low, wet and unfrozen ground, beats the forest of that climate), and of equals the later one, so a custom biome beats a default one that asks for as much. Land that meets none becomes grassland, and a biome without rules is never generated: you can only paint it. Give a custom biome rules to have it generated. Editing the rules changes nothing on the map until you press Apply, which re-defines the biomes of all cells. The rules are saved with the map and kept for the next one.
+
+Turn on the **Köppen** layer to see the Köppen climate class of the land. Tools → **Köppen** opens the Köppen Classes Overview, which lists the classes with their cells, area and population and has buttons for the legend, percentages and CSV export. The classes follow the standard Köppen–Geiger definitions and cannot be edited: they are a way to look at the climate, and what the biome rules read.
 
 ## Icons
 
@@ -308,7 +313,7 @@ This layer shows the icons of the burgs. When this layer is on, when hovering a 
 
 ## Heightmap
 
-This layer shows the topographical map. When this layer is on, when hovering a cell, its height will be displayed in the tooltip. A topographic map describes the height (relative to sea level) of the map at the various points (cells). All secondary data (rivers, cities, countries, markers, etc.) depend on the topographical map, so it is of great importance.
+This layer shows the topographical map. When this layer is on, when hovering a cell, its height will be displayed in the status line at the bottom. A topographic map describes the height (relative to sea level) of the map at the various points (cells). All secondary data (rivers, cities, countries, markers, etc.) depend on the topographical map, so it is of great importance.
 
 Each cell is associated with a height, which is a number between 0 and 100.
 
@@ -446,7 +451,7 @@ The preset button shows the current preset and allows you to choose a set of des
 
 Each of those sets defines its design settings for each of the elements, for example the ancient preset defines the texture of the land to be with the image setting to be ancient small, and the Clipping setting to be No clipping.
 
-Available presets: default, ancient, gloom, pale, light, watercolor, clean, atlas, darkSeas, cyberpunk, night, monochrome, ink, cinderwood and frostbite. The **+** button saves the current style as a custom preset.
+Available presets: Default, Ink, Ancient, Cinderwood, Clean, Atlas, Light, Pale, Watercolor, Frostbite, Gloom, Dark Seas, Cyberpunk, Night, Monochrome, Manuscript, Mosaic, Stained Glass, Terracotta, Comic, Blueprint, Chalkboard, Notebook, Granite, Deco, Blossom, Porcelain, Paper Cut, Embroidery and Starlight. The **+** button saves the current style as a custom preset.
 
 Clicking the preset button opens the **Style presets** dialog: a gallery with a screenshot of every system preset (all rendered from the same map), the current one outlined. Clicking a card applies the preset, and the dialog stays open. Custom presets are listed with a neutral tile; hover one and click its trash button to remove it.
 
@@ -488,7 +493,7 @@ The higher the number of layers, the more uneven the map will look.
 
 The smaller the number of layers, the more uniform the map will look, when neighboring height cells will be the same color more likely.
 
-Note: this does not affect the height of the map cells, only the display. If you hover neighboring cells on the map, you will see that although they appear to have the same height because of the color, the bottom tooltip will show a different height.
+Note: this does not affect the height of the map cells, only the display. If you hover neighboring cells on the map, you will see that although they appear to have the same height because of the color, the status line at the bottom will show a different height.
 
 Increasing the reduction rate value increases the performance of fmg.
 
@@ -562,7 +567,7 @@ Map size, the cell grid, Provinces ratio, Size variety and Growth rate are in [A
 
 Below the map settings, the Options tab holds settings that apply immediately and are not tied to map generation:
 
-- Interface size and Tooltip size: scale the menu and the bottom tooltip.
+- Interface size and Tooltip size: scale the menu, and the tooltips, messages and status line.
 - Theme color and Transparency: the color and opacity of the dialogs.
 - Azgaar Assistant: show or hide the call bubble in the bottom right corner. The panel answers questions about the Generator and, with your own key or local model, the open map.
 - Viewport size: the size of the map window on screen, in pixels. It is independent of the map size (in Advanced options): it is how much of the map you see at once. The button on the left fits it back to the browser window, which is what it follows until you set a size by hand.
@@ -577,7 +582,9 @@ See [Performance settings](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/
 
 The **Configure** row at the bottom holds four buttons.
 
-**Climate** opens the World Configurator, a separate dialog where you set the map size relative to the world, its latitude and longitude shift on the globe, the temperature at the equator and both poles, and the global precipitation.
+**World** opens the World Editor, where you set the map size relative to the world and its latitude and longitude shift on the globe; **Preset** sets the size and latitudes at once (Whole world, Northern, Tropical, Southern), and the globe under the sliders shows the map's frame over real Earth's continents (drag it to move the map). A change reruns the climate, the rivers and the biomes.
+
+The **Climate Editor** (_Tools_ → _Climate_; see the [Climate](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Climate) page for how to control the climate and how it works) is where you set the temperature at the equator and both poles, the global precipitation, the prevailing winds and the local features that shape the climate. On top a globe shows the sea-level temperature by latitude, the map's frame and the winds flowing over it; beside it are the _Layers_ buttons, and the _Month_ slider under it shows the climate of any month on the globe and the layers while the editor is open (the map's date stays as it is): move it from January to July to see a monsoon bring the summer rain. Below are folding sections. **Planet** holds the temperatures and precipitation, each with a button that resets it to its default. **Prevailing winds** lists the winds north to south: type a latitude, drag the dial to turn a wind, press the bin to remove one and Add under the list to add one; while it is open the winds lie on the map as dashed lines you can drag north or south, or click to turn. **Monsoons**, **Gyres** and **Anomalies** each have their own section: a **Monsoon** (it turns the trade winds onto a hot land from the sea in summer and brings the rain, and sends dry winds out in winter), a **Gyre** (a loop of sea current, warm where it runs from the equator and cold where it runs back; at strength 100 the coast beside it is about 10 °C warmer or colder) and an **Anomaly** (a place warmer, colder, wetter or drier). The generator places gyres and a few large monsoons over the hot lands itself; change any of them, or press Add under a section's list and click the map to add your own; **Restore** brings the generated ones back. Opening a section puts its features on the map as on a weather map (a red **L** in summer or a blue **H** in winter inside a dashed outline for a monsoon, a turning arrow for a gyre, a tinted disc for an anomaly) and shades the map by what they change: warmer red, colder blue, wetter land dotted green and drier dotted brown; folding it hides them. The header of a section tells how many features it has, and each feature has a row with how much it alone changes the land's temperature and precipitation (for example −3…+12 °C, −700…+1450 mm). **Active** (the tick box) decides whether a feature takes part in the climate: untick it and the feature stays in its place, grey, while the climate is solved without it. Their size is their size on the globe: a whole world has many small ones, a small map a few that are larger than the map. Move the pointer down the rows to see on the map what each feature does on its own. Click a row, or the symbol on the map, to pick the feature and get number inputs for its strength, its X and Y and its radius. Drag its centre to move it and its outline to resize it.
 
 **Lore** opens the Lore Editor, where you name the map, set the current year, era and era abbreviation, and write a description of the world — the year and era date state history and battle reports, and FMG does not run a time simulation.
 

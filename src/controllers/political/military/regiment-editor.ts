@@ -19,10 +19,12 @@ import { Layers } from "@/renderers/layers";
 import { speak } from "@/services/speech";
 import { Dialog } from "@/ui/dialog/dialog";
 import { noteButton, refreshEditors, speakButton } from "@/ui/dialog/dialog-helpers";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { createEl, ensureEl, findEl } from "@/utils/node-utils";
 import { rn, si } from "@/utils/number-utils";
 import { capitalize } from "@/utils/string-utils";
 
@@ -206,20 +208,20 @@ function drawBase(): void {
   const reg = getRegiment();
   if (!reg || !selectedRegiment) return;
   const clr = pack.states[+selectedRegiment.dataset.state!].color;
-  const base = select<SVGGElement, unknown>("#viewbox")
-    .insert("g", () => Layers.get("military").getEl())
-    .attr("id", "regimentBase")
+  const group = createEl<SVGGElement>("g", "regimentBase");
+  Layers.get("military").getEl().before(group);
+  const base = select(group)
     .attr("stroke", "#000")
     .attr("cursor", "move")
     .html(
-      // the base and the rotation control keep their screen size; both go with the base
+      // the rotation control is styled here too: it goes with the base
       /* html */ `<style>
     #regimentBase {
-      stroke-width: var(--px);
+      stroke-width: calc(0.5 * var(--px));
     }
 
     #regimentBase circle {
-      r: calc(5 * var(--px));
+      r: calc(4 * var(--px));
     }
 
     #regimentBase .regimentDragLine {
@@ -231,8 +233,8 @@ function drawBase(): void {
     }
 
     #rotationControl {
-      r: calc(4 * var(--px));
-      stroke-width: var(--px);
+      r: calc(2.5 * var(--px));
+      stroke-width: calc(0.5 * var(--px));
       pointer-events: all;
     }
 
@@ -243,8 +245,7 @@ function drawBase(): void {
     }
     </style>`
     )
-    .on("mouseenter", () => tip(t("Regiment base. Drag to re-base the regiment"), true))
-    .on("mouseleave", () => tip("", true));
+    .attr("data-tip", t("Regiment base. Drag to re-base the regiment"));
 
   base
     .append("line")
@@ -274,8 +275,7 @@ function drawRotationControl(): void {
     .attr("fill", "yellow")
     .attr("stroke", "black")
     .attr("cursor", "alias")
-    .on("mouseenter", () => tip(t("Drag to rotate the regiment"), true))
-    .on("mouseleave", () => tip("", true))
+    .attr("data-tip", t("Drag to rotate the regiment"))
     .call(
       drag<SVGCircleElement, unknown>()
         .container(() => Layers.get("military").getEl()) // map units, not the turned regiment's own
@@ -366,7 +366,7 @@ function splitRegiment(): void {
   try {
     newId = Military.split(state, reg.i, getRegimentStep());
   } catch {
-    tip(t("Not enough forces to split"), false, "error");
+    toast(t("Not enough forces to split"), "error");
     return;
   }
 
@@ -387,16 +387,16 @@ function toggleAdd(): void {
   button.classList.toggle("pressed");
   if (button.classList.contains("pressed")) {
     select<SVGGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", addRegimentOnClick);
-    tip(t("Click on map to create new regiment or fleet"), true);
+    StatusLine.pin("regimentAdd", t("Click on map to create new regiment or fleet"));
   } else {
-    clearMainTip();
+    StatusLine.unpin("regimentAdd");
     applyDefaultViewboxEvents();
   }
 }
 
 function addRegimentOnClick(this: SVGGElement, event: MouseEvent): void {
   if (!selectedRegiment) return;
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   if (Pack.findCell(x, y) === undefined) return;
   const state = +selectedRegiment.dataset.state!;
   const i = Military.add(state, x, y);
@@ -411,10 +411,10 @@ function toggleAttack(): void {
   button.classList.toggle("pressed");
   if (button.classList.contains("pressed")) {
     select<SVGGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", attackRegimentOnClick);
-    tip(t("Click on another regiment to initiate battle"), true);
+    StatusLine.pin("regimentAttack", t("Click on another regiment to initiate battle"));
     select(Layers.get("military").find()).selectAll(":scope > g").classed("draggable", false);
   } else {
-    clearMainTip();
+    StatusLine.unpin("regimentAttack");
     select(Layers.get("military").find()).selectAll(":scope > g").classed("draggable", true);
     applyDefaultViewboxEvents();
   }
@@ -424,34 +424,34 @@ async function attackRegimentOnClick(this: SVGGElement, event: MouseEvent): Prom
   if (!selectedRegiment) return;
   const regSelected = (event.target as Element).closest<SVGGElement>("[data-layer=military] > g > g");
   if (!regSelected) {
-    tip(t("Please click on a regiment to attack"), false, "error");
+    toast(t("Please click on a regiment to attack"), "error");
     return;
   }
   const oldState = +selectedRegiment.dataset.state!;
   const newState = +regSelected.dataset.state!;
   if ((regSelected as Node) === (selectedRegiment as Node)) {
-    tip(t("Regiment cannot attack itself"), false, "error");
+    toast(t("Regiment cannot attack itself"), "error");
     return;
   }
   if (oldState === newState) {
-    tip(t("Cannot attack fraternal regiment"), false, "error");
+    toast(t("Cannot attack fraternal regiment"), "error");
     return;
   }
 
   const attacker = getRegiment();
   const defender = pack.states[+regSelected.dataset.state!].military!.find(r => r.i === +regSelected.dataset.id!);
   if (!attacker || !defender || !attacker.a || !defender.a) {
-    tip(t("Regiment has no troops to battle"), false, "error");
+    toast(t("Regiment has no troops to battle"), "error");
     return;
   }
   const atSea = (pack.cells.h[Pack.findCell(defender.x, defender.y) ?? -1] ?? 20) < 20; // by the coast too: no ground to fight on
   const reachesSea = Military.getUnitTypes(attacker).some(type => type === "naval" || type === "aviation");
   if (atSea && !attacker.n && !reachesSea) {
-    tip(t("Land troops cannot reach a fleet on the open sea"), false, "error");
+    toast(t("Land troops cannot reach a fleet on the open sea"), "error");
     return;
   }
   if (attacker.n && !defender.n && !BattleSite.getShore([defender.x, defender.y])) {
-    tip(t("A fleet cannot reach troops away from the shore"), false, "error");
+    toast(t("A fleet cannot reach troops away from the shore"), "error");
     return;
   }
 
@@ -466,7 +466,7 @@ async function attackRegimentOnClick(this: SVGGElement, event: MouseEvent): Prom
 
   // draw battle icon
   const attackTransition = transition().delay(300).duration(700).ease(easeSinInOut);
-  select<SVGSVGElement, unknown>("#map")
+  select(Layers.get("legend").getEl().parentElement)
     .append("text")
     .attr("text-rendering", "optimizeSpeed")
     .attr("x", window.innerWidth / 2)
@@ -482,7 +482,7 @@ async function attackRegimentOnClick(this: SVGGElement, event: MouseEvent): Prom
     .on("end", () => Controllers.BattleScreen.open(attacker, defender))
     .remove();
 
-  clearMainTip();
+  StatusLine.unpin("regimentAttack");
   Dialog.close("regimentEditor");
 }
 
@@ -491,10 +491,13 @@ function toggleAttach(): void {
   button.classList.toggle("pressed");
   if (button.classList.contains("pressed")) {
     select<SVGGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", attachRegimentOnClick);
-    tip(t("Click on another regiment to unite both regiments. The current regiment will be removed"), true);
+    StatusLine.pin(
+      "regimentMerge",
+      t("Click on another regiment to unite both regiments. The current regiment will be removed")
+    );
     select(Layers.get("military").find()).selectAll(":scope > g").classed("draggable", false);
   } else {
-    clearMainTip();
+    StatusLine.unpin("regimentMerge");
     select(Layers.get("military").find()).selectAll(":scope > g").classed("draggable", true);
     applyDefaultViewboxEvents();
   }
@@ -504,12 +507,12 @@ function attachRegimentOnClick(this: SVGGElement, event: MouseEvent): void {
   if (!selectedRegiment) return;
   const regSelected = (event.target as Element).closest<SVGGElement>("[data-layer=military] > g > g");
   if (!regSelected) {
-    tip(t("Please click on a regiment"), false, "error");
+    toast(t("Please click on a regiment"), "error");
     return;
   }
   const newState = +regSelected.dataset.state!;
   if ((regSelected as Node) === (selectedRegiment as Node)) {
-    tip(t("Cannot attach regiment to itself. Please click on another regiment"), false, "error");
+    toast(t("Cannot attach regiment to itself. Please click on another regiment"), "error");
     return;
   }
 
@@ -564,7 +567,7 @@ function dragRegiment(this: SVGGElement, event: D3DragEvent<SVGGElement, unknown
 
   const reg = regimentOf(this);
   if (!reg) return;
-  const baseLine = selectedRegiment === this ? select("#viewbox").select("g#regimentBase > line") : null;
+  const baseLine = selectedRegiment === this ? select("#regimentBase > line") : null;
 
   event.on("drag", function (this: SVGGElement, dragEvent: D3DragEvent<SVGGElement, unknown, unknown>) {
     const { x, y } = dragEvent;
@@ -576,7 +579,7 @@ function dragRegiment(this: SVGGElement, event: D3DragEvent<SVGGElement, unknown
 }
 
 function dragBase(this: SVGCircleElement, event: D3DragEvent<SVGCircleElement, unknown, unknown>): void {
-  const baseLine = select<SVGGElement, unknown>("#viewbox").select("g#regimentBase > line");
+  const baseLine = select("#regimentBase > line");
   const reg = getRegiment();
   if (!reg) return;
 
@@ -598,18 +601,25 @@ const isInMap = (x: number, y: number) =>
   x >= 0 && y >= 0 && x <= options.map.graph.width && y <= options.map.graph.height;
 
 function closeEditor(): void {
-  select(Layers.get("debug").find()).selectAll("*").remove();
+  select(Layers.get("controls").find()).selectAll("*").remove();
   select("#rotationControl").remove();
-  select<SVGGElement, unknown>("#viewbox").selectAll("g#regimentBase").remove();
+  select("#regimentBase").remove();
   const armiesSel = select(Layers.get("military").find());
   armiesSel.selectAll(":scope > g").classed("draggable", false);
   armiesSel.selectAll<SVGGElement, unknown>("g>g").call(drag<SVGGElement, unknown>().on("drag", null));
   ensureEl("regimentAdd").classList.remove("pressed");
   ensureEl("regimentAttack").classList.remove("pressed");
   ensureEl("regimentAttach").classList.remove("pressed");
+  for (const key of ["regimentAdd", "regimentAttack", "regimentMerge"]) StatusLine.unpin(key);
   applyDefaultViewboxEvents();
   selectedRegiment = null;
   Dialog.destroy("regimentEditor");
 }
 
-export const RegimentEditor = { open: editRegiment };
+/** Open the regiment's editor ready to pick the regiment it attacks */
+function attackFrom(selector: string): void {
+  editRegiment(selector);
+  if (selectedRegiment) toggleAttack();
+}
+
+export const RegimentEditor = { open: editRegiment, attack: attackFrom };

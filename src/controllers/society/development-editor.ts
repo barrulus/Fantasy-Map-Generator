@@ -1,5 +1,6 @@
 import { easeSinIn, select, transition } from "d3";
 import { Controllers } from "@/controllers";
+import { eraName } from "@/data/id-labels";
 import { Development } from "@/model/society/development-generator";
 import { getArea, getAreaUnit } from "@/model/units";
 import { Layers } from "@/renderers/layers";
@@ -12,7 +13,7 @@ import {
 import { Csv } from "@/services/io/csv";
 import type { LegendItem } from "@/types/legend";
 import type { PackedGraph } from "@/types/packed-graph";
-import { eraLabel, eraName } from "@/ui/development-view";
+import { eraLabel } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
 import { applyLineHighlighting } from "@/ui/dialog/highlighting";
 import { bindColumnSorting, sortDataByColumns } from "@/ui/dialog/sorting";
@@ -23,7 +24,7 @@ import {
   renderEditorHeader,
   type TableView
 } from "@/ui/dialog/table";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { groupByValue } from "@/utils/array-utils";
 import { sentences, t } from "@/utils/i18n";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -95,7 +96,7 @@ function open(): void {
   statistics = collectDevelopmentStatistics();
   erasTable.reset();
 
-  Dialog.open(dialogId, { title: t("Development Editor"), onClose: close, position });
+  Dialog.open(dialogId, { title: t("Development Editor"), onClose: close, position, onRefresh: refresh });
   if (overlayShown) drawDevelopmentOverlay();
 }
 
@@ -313,7 +314,7 @@ function applyChanges(changes: ReadonlyMap<number, number>): void {
   for (const [level, cells] of groupByValue(changes)) Development.setCells(level, cells);
   if (!changes.size) return;
   if (findEl(dialogId)) refresh();
-  tip(t("Regenerate the economy to see the effect on production"), false, "info");
+  toast(t("Regenerate the economy to see the effect on production"));
 }
 
 function confirmRegenerate(): void {

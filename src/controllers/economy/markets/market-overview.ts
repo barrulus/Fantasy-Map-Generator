@@ -5,12 +5,12 @@ import { Markets } from "@/model/economy/markets-generator";
 import { Trade } from "@/model/economy/trade";
 import { Pack } from "@/model/graph/pack-generator";
 import { Icons } from "@/model/icons";
-import type { Burg } from "@/model/political/burgs-generator";
 import { formatPrice } from "@/model/units";
 import { goodBadge } from "@/renderers/draw-goods";
 import { EmblemRenderer } from "@/renderers/emblems/renderer";
 import { Layers } from "@/renderers/layers";
 import { Csv } from "@/services/io/csv";
+import type { Burg } from "@/types/burg";
 import type { Market } from "@/types/economy";
 import { Dialog } from "@/ui/dialog/dialog";
 import { noteButton } from "@/ui/dialog/dialog-helpers";
@@ -24,10 +24,12 @@ import {
   type TableView
 } from "@/ui/dialog/table";
 import { bindEconomyWiki, economyWikiButton } from "@/ui/economy-view";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 import { escapeHtml } from "@/utils/string-utils";
 
@@ -58,7 +60,7 @@ const columns: EditorColumn<MarketGoodRow>[] = [
     width: "6em",
     sortBy: item => item.price
   },
-  { key: "actions", width: "1.4em", permanent: true, hidden: true }
+  { key: "actions", width: "1.4em", permanent: true }
 ];
 
 const marketOverviewTable = initEditorTable<MarketGoodRow>({
@@ -73,7 +75,7 @@ function open(marketId: number): void {
 
   const market = Markets.get(marketId);
   if (!market) {
-    tip(sentences(t("Invalid market"), t("The selected market does not exist")), true, "error", 5000);
+    toast(sentences(t("Invalid market"), t("The selected market does not exist")), "error");
     return;
   }
   activeMarketId = marketId;
@@ -89,7 +91,8 @@ function open(marketId: number): void {
     title: t("Market Stock: {{- market}}", { market: Markets.getName(market) }),
     width: "auto",
     onClose: closeMarketOverview,
-    position
+    position,
+    onRefresh: marketOverviewTable.refresh
   });
 }
 
@@ -182,13 +185,13 @@ function resetMarketName(): void {
 function getMarketGoods(): MarketGoodRow[] {
   const market = Markets.get(activeMarketId);
   if (!market) {
-    tip(sentences(t("Invalid market"), t("The selected market does not exist")), true, "error", 5000);
+    toast(sentences(t("Invalid market"), t("The selected market does not exist")), "error");
     return [];
   }
 
   const centerBurg = pack.burgs[market.centerBurgId] as Burg | undefined;
   if (!centerBurg || centerBurg.removed) {
-    tip(sentences(t("Invalid market"), t("The selected market has no center burg")), true, "error", 5000);
+    toast(sentences(t("Invalid market"), t("The selected market has no center burg")), "error");
     return [];
   }
 
@@ -252,9 +255,9 @@ function toggleRelocateMarket(): void {
   button.classList.toggle("pressed");
   if (button.classList.contains("pressed")) {
     select<SVGGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", relocateMarketOnClick);
-    tip(t("Click on a burg on the map to relocate the market center"), true);
+    StatusLine.pin("marketRelocate", t("Click on a burg on the map to relocate the market center"));
   } else {
-    clearMainTip();
+    StatusLine.unpin("marketRelocate");
     applyDefaultViewboxEvents();
   }
 }
@@ -263,24 +266,24 @@ function relocateMarketOnClick(this: SVGGElement, event: MouseEvent): void {
   const market = Markets.get(activeMarketId);
   if (!market) return;
 
-  const [x, y] = getPointer(event, this);
+  const [x, y] = getMapPoint(event);
   const cellId = Pack.findCell(x, y);
   if (cellId === undefined) return;
 
   const burgId = pack.cells.burg[cellId];
   const burg = pack.burgs[burgId] as Burg | undefined;
   if (!burgId || !burg || burg.removed) {
-    tip(t("No valid burg in this cell. Click on a cell with a burg"), false, "error");
+    toast(t("No valid burg in this cell. Click on a cell with a burg"), "error");
     return;
   }
 
   if (burgId === market.centerBurgId) {
-    tip(t("This burg is already a market center"), false, "error");
+    toast(t("This burg is already a market center"), "error");
     return;
   }
 
   if (pack.markets.some(m => m.centerBurgId === burgId)) {
-    tip(t("This burg is already a center of another market"), false, "error");
+    toast(t("This burg is already a center of another market"), "error");
     return;
   }
 

@@ -1,8 +1,12 @@
 import { Controllers } from "@/controllers";
 import { effectAt } from "@/controllers/style/effects";
+import { Routes } from "@/model/economy/routes-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { MapEntities } from "@/model/map-entities";
 import { Options } from "@/model/options/options-model";
+import { Climate } from "@/model/physical/climate/climate";
+import { updateClimate } from "@/model/physical/climate/update-climate";
+import { Ice } from "@/model/physical/ice-generator";
 import { NameBases } from "@/model/society/names/name-bases";
 import { Events } from "@/model/story/events";
 import { HeightmapColorSchemes } from "@/renderers/heightmap/heightmap-color-schemes";
@@ -11,14 +15,16 @@ import { StyleWriter } from "@/renderers/style-writer";
 import type { ChangeRow, Proposal } from "@/services/assistant/chats";
 import { Dialog } from "@/ui/dialog/dialog";
 import { refreshEditors } from "@/ui/dialog/dialog-helpers";
-import { invokeActiveZooming } from "@/ui/map/zoom";
+import { Camera } from "@/ui/map/camera";
 import { findEl } from "@/utils/node-utils";
 import { getPath } from "@/utils/object-utils";
 import { errorText } from "@/utils/string-utils";
-import { Change, type Side } from "./change";
+import { Change, isSame, type Side } from "./change";
 import { OPERATIONS, runOperation } from "./operations";
 import { StylePresets } from "./style-presets";
 import { World } from "./world";
+
+const isClimate = (op?: string) => Boolean(op?.startsWith("Climate."));
 
 type Batch = Proposal["operations"];
 export type Action = "apply" | "undo" | "redo";
@@ -52,7 +58,12 @@ class ProposalLifecycle {
     try {
       [rows, draftNames] = draft.asLive(() => {
         const results: unknown[] = [];
-        for (const { op, args } of batch) results.push(runOperation(op, this.resolve(args, results) as unknown[]));
+        batch.forEach(({ op, args }, index) => {
+          results.push(runOperation(op, this.resolve(args, results) as unknown[]));
+          // the map follows its climate at once, so the operations after work on what came of it
+          const settled = !isClimate(batch[index + 1]?.op);
+          if (isClimate(op) && settled && !isSame(options.map.climate, live.climate)) updateClimate();
+        });
         const rows = Change.record(live, draft);
         return [rows, new Map(rows.map(({ key }) => [key, this.name(key)]))] as const;
       });
@@ -132,6 +143,7 @@ class ProposalLifecycle {
   private label(key: string, fallback: string): string {
     if (key === Change.LORE) return "Map lore";
     if (key === Change.STYLE) return "Style";
+    if (key === Change.CLIMATE) return "Climate";
     if (key === Change.DEALS) return "Trade deals";
     const ref = MapEntities.parseKey(key);
     if (!ref) return "Cells";
@@ -143,6 +155,12 @@ class ProposalLifecycle {
   private refresh(change: Change): void {
     void NameBases.loadUsed(); // a culture may have taken another base
     Events.reload(); // events are written as rows, past its index
+    if (change.keys.has(Change.CLIMATE)) {
+      Climate.forget();
+      Ice.generate();
+      Routes.sync(); // its river edges follow the rivers
+      Layers.draw("ice");
+    }
     Layers.draw(...change.layers);
     this.refreshStyle(change.stylePaths);
     Pack.markChanged(); // the draft's edits forgot only the draft's numbers
@@ -152,6 +170,7 @@ class ProposalLifecycle {
     if (change.renamed.has(findEl("nameEditor")?.dataset.entity ?? "")) Dialog.close("nameEditor"); // it holds the old name
     if (findEl("notesEditor")) void Controllers.NotesEditor.refresh();
     if (change.keys.has(Change.LORE) && findEl("loreEditor")) void Controllers.LoreEditor.refresh();
+    if (change.keys.has(Change.CLIMATE) && findEl("climateEditor")) void Controllers.ClimateEditor.refresh();
   }
 
   /** Run what each changed style value declares (see style-editor/effects), drawing each layer once */
@@ -167,7 +186,7 @@ class ProposalLifecycle {
       if (effect === "draw" && Layers.has(path[0])) layers.add(path[0]);
     }
     Layers.draw(...layers);
-    if (zoom) invokeActiveZooming();
+    if (zoom) Camera.settle();
     if (findEl("styleForm")?.childElementCount) void Controllers.StyleEditor.refresh();
   }
 
@@ -177,9 +196,10 @@ class ProposalLifecycle {
     const entity = ref && (MapEntities.get(ref) as { name?: string; fullName?: string } | undefined);
     if (!ref || !entity) return;
     const value = entity.name ?? "";
-    if (ref.type === "state" || ref.type === "province") {
-      const full = findEl<HTMLInputElement>(`${ref.type}FormEditorFull`);
-      if (full && findEl(`${ref.type}FormEditor`)?.dataset[ref.type] === String(ref.id))
+    if (ref.type === "state") return; // refreshEditors showed the State Editor anew
+    if (ref.type === "province") {
+      const full = findEl<HTMLInputElement>("provinceFormEditorFull");
+      if (full && findEl("provinceFormEditor")?.dataset.province === String(ref.id))
         full.value = entity.fullName ?? value;
     } else {
       const dialog = findEl(`${ref.type}Editor`);

@@ -8,7 +8,7 @@ export type LabelType = (typeof LABEL_TYPES)[number];
 
 export type LabelNameMode = "auto" | "short" | "full";
 
-export interface LabelZoomBounds {
+interface LabelZoomBounds {
   min: number | null;
   max: number | null;
 }
@@ -35,7 +35,7 @@ export interface Label {
   startOffset?: number;
 }
 
-export type LabelLayout = Partial<
+type LabelLayout = Partial<
   Record<"dx" | "dy" | "fontSize" | "letterSpacing" | "startOffset", number | null> & { hidden: boolean | null }
 >;
 
@@ -75,7 +75,7 @@ export class LabelsModule {
         name: "route",
         type: "route",
         layerDependency: "routes",
-        zoom: { min: 9, max: 40 },
+        zoom: { min: 16, max: 40 },
         isDefault: true
       },
       // burg groups from Burgs.getDefaultGroups()

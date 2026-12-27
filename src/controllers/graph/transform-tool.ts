@@ -9,9 +9,9 @@ import { Services } from "@/services";
 import { App } from "@/ui/app-commands";
 import { Dialog } from "@/ui/dialog/dialog";
 import { checkbox } from "@/ui/elements/checkbox";
+import { Camera } from "@/ui/map/camera";
 import { applyGraphSize, fitMapToScreen, redrawMap } from "@/ui/map/canvas";
-import { resetZoom } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -253,13 +253,13 @@ function transformMap(): void {
       Options.save();
       applyGraphSize();
       fitMapToScreen();
-      resetZoom(0);
+      Camera.reset(0);
     });
   } catch (error) {
     log.error(error);
     redrawMap();
     const failed = t("Failed to transform the map: {{error}}", { error: (error as Error).message });
-    tip(sentences(failed, t("The map is unchanged")), false, "error", 6000);
+    toast(sentences(failed, t("The map is unchanged")), "error");
     log.groupEnd();
     return;
   }

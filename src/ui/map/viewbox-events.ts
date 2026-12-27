@@ -6,17 +6,20 @@ import { dragLegendBox, legendBoxFromEvent } from "@/renderers/draw-legend";
 import { Layers } from "@/renderers/layers";
 import { LegendBoxes } from "@/renderers/legend-boxes";
 import type { Deal } from "@/types/economy";
-import { tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
 import { debounce } from "@/utils/common-utils";
 import { sentences, t } from "@/utils/i18n";
 import { findEl } from "@/utils/node-utils";
+import { Camera } from "./camera";
+import { fitToFrame } from "./canvas";
+import { getMapTarget } from "./map-pointer";
 import { handleMouseMove } from "./map-tooltip";
-import { applyZoomBehavior } from "./zoom";
 
 const onMouseMove = debounce(handleMouseMove, 100);
 
 export function applyDefaultViewboxEvents(): void {
-  applyZoomBehavior();
+  Camera.attach();
+  window.addEventListener("map:framed", fitToFrame);
 
   select<SVGGElement, unknown>("#viewbox")
     .style("cursor", "default")
@@ -26,13 +29,22 @@ export function applyDefaultViewboxEvents(): void {
     .on("touchmove mousemove", onMouseMove);
 
   select(Layers.get("legend").getEl())
-    .on("mousemove", () => tip(sentences(t("Drag to change the position"), t("Click to hide the legend box"))))
+    .on("pointerover", () =>
+      StatusLine.readout(sentences(t("Drag to change the position"), t("Click to hide the legend box")))
+    )
+    .on("pointerout", () => StatusLine.readout(""))
     .on("click", hideLegendBox)
     .call(drag<SVGGElement, unknown>().on("start", dragLegendBox));
 
   select(Layers.get("scaleBar").find())
-    .on("mousemove", () => tip(t("Units Editor")))
+    .on("pointerover", () => StatusLine.readout(t("Units Editor")))
+    .on("pointerout", () => StatusLine.readout(""))
     .on("click", () => Controllers.UnitsEditor.open());
+
+  select(Layers.get("frame").getChild("title"))
+    .on("pointerover", () => StatusLine.readout(t("Frame")))
+    .on("pointerout", () => StatusLine.readout(""))
+    .on("click", () => Controllers.StyleEditor.open("frame"));
 }
 
 /** A click on a legend box hides that box alone */
@@ -95,12 +107,11 @@ export function openEditor(element: Element): boolean {
   if (label) {
     const id = Number(label.dataset.id);
     const type = label.dataset.labelType as LabelType;
-    if (type === "burg") {
-      const burgEditor = findEl("burgEditor");
-      const isBurgEditorOpen = burgEditor?.dataset.burgId === String(id);
-      if (isBurgEditorOpen) Controllers.LabelsEditor.open(type, id);
-      else Controllers.BurgEditor.open(id);
-    } else Controllers.LabelsEditor.open(type, id);
+    // a burg's or a state's label opens its editor; a second click, the label's
+    const isEditorOpen = findEl(`${type}Editor`)?.dataset.entity === `${type}:${id}`;
+    if (type === "burg" && !isEditorOpen) Controllers.BurgEditor.open(id);
+    else if (type === "state" && !isEditorOpen) Controllers.StateEditor.open(id);
+    else Controllers.LabelsEditor.open(type, id);
     return true;
   }
 
@@ -122,5 +133,6 @@ export function openEditor(element: Element): boolean {
 }
 
 function onClick(event: MouseEvent): void {
-  if (event?.target && !options.map.viewOnly) openEditor(event.target as Element);
+  const target = getMapTarget(event);
+  if (target && !options.map.viewOnly) openEditor(target);
 }

@@ -59,6 +59,7 @@ Terms every `pt.json` string uses the same way. Rules for all catalogs are in
 | note / legend                   | nota / legenda                      |                                        |
 | submap                          | submapa                             |                                        |
 | neutrals / wildlands            | not translated                      | map content                            |
+| frame / band / trim (map border) | Moldura / Faixa / Friso | |
 
 ## Politics, military, economy
 
@@ -119,3 +120,15 @@ Terms every `pt.json` string uses the same way. Rules for all catalogs are in
 | guest / member / key             | convidado / membro / chave          |
 | provider                         | fornecedor                          |
 | view-only                        | apenas visualização                 |
+
+## Climate
+
+| English          | Translation          |
+| ---------------- | -------------------- |
+| Climate Editor   | Editor de clima      |
+| World Editor     | Editor de mundo      |
+| prevailing winds | Ventos predominantes |
+| monsoon          | Monção               |
+| gyre             | Giro oceânico        |
+| anomaly          | Anomalia             |
+| wind force       | Força do vento       |

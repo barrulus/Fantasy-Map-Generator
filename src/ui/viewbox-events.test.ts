@@ -17,7 +17,7 @@ vi.mock("@/renderers/draw-legend", () => ({
 }));
 vi.mock("@/ui/map/map-placement", () => ({ isMapPlacementActive: () => false }));
 vi.mock("@/ui/map/map-tooltip", () => ({ handleMouseMove: vi.fn() }));
-vi.mock("@/ui/map/zoom", () => ({ applyZoomBehavior: vi.fn() }));
+vi.mock("@/ui/map/camera", () => ({ Camera: { attach: vi.fn() } }));
 
 const click = (id: string) => document.getElementById(id)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
@@ -34,6 +34,7 @@ beforeEach(() => {
         <g id="military" data-layer="military"><g id="army3"><g id="regiment3-1"><rect id="regimentBox"/></g></g></g>
       </g>
       <g id="legend"></g>
+      <g id="frame"><g data-group="title"></g></g>
     </svg>
   `;
   applyDefaultViewboxEvents();

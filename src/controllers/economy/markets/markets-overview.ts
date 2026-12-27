@@ -4,11 +4,11 @@ import { ColorPicker } from "@/controllers/color-picker";
 import { Deals } from "@/model/economy/deals";
 import { Markets } from "@/model/economy/markets-generator";
 import { Pack } from "@/model/graph/pack-generator";
-import type { Burg } from "@/model/political/burgs-generator";
 import { formatPrice } from "@/model/units";
 import { highlightMarketOff, highlightMarketOn } from "@/renderers/draw-markets";
 import { Layers } from "@/renderers/layers";
 import { Csv } from "@/services/io/csv";
+import type { Burg } from "@/types/burg";
 import type { Market } from "@/types/economy";
 import { App } from "@/ui/app-commands";
 import { Dialog } from "@/ui/dialog/dialog";
@@ -24,10 +24,12 @@ import {
 } from "@/ui/dialog/table";
 import { bindEconomyWiki, economyWikiButton } from "@/ui/economy-view";
 import type { FillBoxElement } from "@/ui/elements/fill-box";
+import { getMapPoint } from "@/ui/map/map-pointer";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
-import { clearMainTip, tip } from "@/ui/tooltips";
+import { StatusLine } from "@/ui/status-line";
+import { toast } from "@/ui/toasts";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl, findEl, getPointer } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 import { escapeHtml } from "@/utils/string-utils";
 
@@ -93,7 +95,8 @@ function open(): void {
     title: t("Markets Overview"),
     width: "auto",
     onClose: closeMarketsOverview,
-    position
+    position,
+    onRefresh: marketsTable.refresh
   });
 }
 
@@ -307,7 +310,10 @@ function applyMarketPaint(changes: ReadonlyMap<number, number>): void {
 function enterAddMarketMode(): void {
   options.app.mode = "addMarket";
   ensureEl("marketsAdd").classList.add("pressed");
-  tip(sentences(t("Click on a burg on the map to create a new market there"), t("Hold Shift to add multiple")), true);
+  StatusLine.pin(
+    "marketAdd",
+    sentences(t("Click on a burg on the map to create a new market there"), t("Hold Shift to add multiple"))
+  );
   select<SVGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", addMarketOnClick);
 }
 
@@ -315,17 +321,17 @@ function exitAddMarketMode(): void {
   options.app.mode = null;
   ensureEl("marketsAdd").classList.remove("pressed");
   applyDefaultViewboxEvents();
-  clearMainTip();
+  StatusLine.unpin("marketAdd");
 }
 
 function addMarketOnClick(this: SVGElement, ev: MouseEvent): void {
-  const [x, y] = getPointer(ev, this);
+  const [x, y] = getMapPoint(ev);
   const cellId = Pack.findCell(x, y);
   if (cellId === undefined) return;
 
   const burgId = pack.cells.burg[cellId];
   if (!burgId) {
-    tip(t("Click on a burg to create a new market — no burg found here"), false, "error");
+    toast(t("Click on a burg to create a new market — no burg found here"), "error");
     return;
   }
 

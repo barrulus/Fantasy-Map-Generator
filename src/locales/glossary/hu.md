@@ -78,6 +78,7 @@ Terms every `hu.json` string uses the same way. Rules for all catalogs are in
 | deity / believers               | istenség / hívők                        |                                                   |
 | folk / organized religion       | népi vallás / szervezett vallás         |                                                   |
 | cult / heresy                   | kultusz / eretnekség                    |                                                   |
+| frame / band / trim (map border) | Keret / Sáv / Szegély | |
 
 ## Politics, military, economy
 
@@ -153,3 +154,15 @@ Terms every `hu.json` string uses the same way. Rules for all catalogs are in
 | guest / member / key             | vendég / tag / kulcs                     |
 | provider / API key               | szolgáltató / API-kulcs                  |
 | view-only                        | csak megtekintés                         |
+
+## Climate
+
+| English          | Translation        |
+| ---------------- | ------------------ |
+| Climate Editor   | Éghajlatszerkesztő |
+| World Editor     | Világszerkesztő    |
+| prevailing winds | Uralkodó szelek    |
+| monsoon          | Monszun            |
+| gyre             | Köráramlás         |
+| anomaly          | Anomália           |
+| wind force       | Szélerősség        |

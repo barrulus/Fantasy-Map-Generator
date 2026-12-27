@@ -153,6 +153,18 @@ describe("RiverModule helpers", () => {
       expect(RiversModule.resolveDrainFeature(1)).toBe(4);
     });
 
+    it("follows a tributary into the river it joins", () => {
+      // river 2 ends on cell 2 of river 1, which ends in the ocean (feature 2)
+      setCells({ r: [0, 1, 1, 0, 2], f: [1, 1, 1, 2, 1] });
+      globalThis.pack.features = [null, { i: 1, type: "island" }, { i: 2, type: "ocean" }] as any;
+      globalThis.pack.rivers = [
+        { i: 1, cells: [1, 2, 3] },
+        { i: 2, cells: [4, 2], parent: 1 }
+      ] as any;
+
+      expect(Rivers.resolveDrainFeature(4)).toBe(2);
+    });
+
     it("returns null when river leaves the map", () => {
       setCells({ r: [0, 1], f: [0, 0] });
       globalThis.pack.features = [null, null] as any;
@@ -237,6 +249,28 @@ describe("RiverModule helpers", () => {
 
       expect(RiversModule.resolveLakeDrainFeature(99)).toBeNull();
     });
+  });
+});
+
+describe("RiverModule.syncCells", () => {
+  it("frees the cells a river left and passes its water to the ones it took", () => {
+    globalThis.grid = { cells: { prec: [5, 5, 5, 5, 5] } } as any;
+    globalThis.pack = {
+      cells: {
+        r: Uint16Array.from([1, 1, 1, 0, 2]),
+        fl: Uint16Array.from([120, 150, 200, 8, 300]),
+        conf: new Uint16Array(5),
+        h: Uint8Array.from([30, 30, 30, 30, 30]),
+        g: [0, 1, 2, 3, 4]
+      },
+      rivers: []
+    } as any;
+    const river = { i: 1, cells: [0, 3, 2, 4] } as any; // moved from cell 1 to 3; ends on river 2
+
+    Rivers.syncCells(river);
+
+    expect([...pack.cells.r]).toEqual([1, 0, 1, 1, 2]);
+    expect([...pack.cells.fl]).toEqual([120, 5, 200, 120, 300]);
   });
 });
 
@@ -337,10 +371,32 @@ describe("locked rivers", () => {
       { i: 4, type: "lake", inlets: [7] }
     ] as unknown as typeof pack.features;
 
-    internals.linkLockedLakes([{ river: river(1, [0, 1, 2, 10]), flux: [] }]);
+    pack.rivers = [river(1, [0, 1, 2, 10]), river(7, [8, 9, 10])];
+
+    internals.linkLockedLakes([{ river: pack.rivers[0], flux: [] }]);
 
     expect(pack.features[3].outlet).toBe(1);
     expect(pack.features[4].inlets).toEqual([7, 1]);
+  });
+
+  it("makes the inlets left without a parent tributaries of the lake outlet, with no loop", () => {
+    pack.cells.f = Uint16Array.from([3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]);
+    pack.features = [
+      0,
+      { i: 1, type: "island" },
+      { i: 2, type: "ocean" },
+      { i: 3, type: "lake", inlets: [5, 6, 7] }
+    ] as unknown as typeof pack.features;
+    pack.rivers = [
+      river(1, [0, 1, 2], { parent: 7 }), // the locked outlet, flowing into an inlet
+      river(5, [3, 4, 0], { parent: 9 }), // its parent was dropped for the locked river
+      river(6, [5, 6, 0], { parent: 5 }),
+      river(7, [7, 8, 0])
+    ];
+
+    internals.linkLockedLakes([{ river: pack.rivers[0], flux: [] }]);
+
+    expect(pack.rivers.map(r => r.parent)).toEqual([7, 1, 5, 7]);
   });
 
   it("captures the flux along locked rivers for a regeneration", () => {
@@ -402,6 +458,46 @@ describe("river groups", () => {
       } as unknown as typeof pack;
       unify(pack.rivers);
       expect(pack.rivers.map(r => r.group)).toEqual(["dry", "dry", "lava", "regular"]);
+    });
+  });
+
+  describe("lava", () => {
+    type River = import("./river-generator").River;
+    const highland = { h: [70, 60, 55, 50, 45] };
+    const setMouth = (feature: object) => {
+      Object.assign(pack.cells, { f: [1, 1, 1, 1, 1, 2] });
+      pack.features = [0, { type: "island" }, feature] as unknown as typeof pack.features;
+    };
+
+    it("runs from the highlands to the sea or a lava lake", () => {
+      setCourse(highland);
+      setMouth({ type: "ocean" });
+      expect(Rivers.pickGroup([0, 1, 2, 3, 4, 5])).toBe("lava");
+      setMouth({ type: "lake", subtype: "lava" });
+      expect(Rivers.pickGroup([0, 1, 2, 3, 4, 5])).toBe("lava");
+    });
+
+    it("does not end in a lake of water or beyond the map edge", () => {
+      setCourse(highland);
+      setMouth({ type: "lake", subtype: "freshwater" });
+      expect(Rivers.pickGroup([0, 1, 2, 3, 4, 5])).toBe("regular");
+      expect(Rivers.pickGroup([0, 1, 2, 3, 4, -1])).toBe("regular");
+    });
+
+    it("cools with its lava tributaries where it joins a river of another group", () => {
+      const river = (i: number, parent: number, group: string, lock?: boolean) => ({ i, parent, group, lock }) as River;
+      globalThis.pack = {
+        rivers: [
+          river(1, 0, "regular"),
+          river(2, 1, "lava"),
+          river(3, 2, "lava"),
+          river(4, 1, "lava", true),
+          river(5, 0, "lava"),
+          river(6, 5, "lava")
+        ]
+      } as unknown as typeof pack;
+      (Rivers as unknown as { coolLava(rivers: River[]): void }).coolLava(pack.rivers);
+      expect(pack.rivers.map(r => r.group)).toEqual(["regular", "regular", "regular", "lava", "lava", "lava"]);
     });
   });
 

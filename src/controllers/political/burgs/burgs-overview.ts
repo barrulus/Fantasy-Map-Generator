@@ -3,7 +3,7 @@ import { pack as packLayout, select, stratify } from "d3";
 import { Controllers } from "@/controllers";
 import { Markets } from "@/model/economy/markets-generator";
 import { Prosperity } from "@/model/economy/prosperity";
-import type { Burg } from "@/model/political/burgs-generator";
+import { BurgPreview } from "@/model/political/burg-preview/burg-preview";
 import { Burgs } from "@/model/political/burgs-generator";
 import { Meanings } from "@/model/society/names/meanings";
 import { Tags } from "@/model/tags";
@@ -11,6 +11,7 @@ import { convertTemperature, getHeight, getTemperatureLikeness } from "@/model/u
 import { removeEmblem } from "@/renderers/draw-emblems";
 import { Layers } from "@/renderers/layers";
 import { Csv } from "@/services/io/csv";
+import type { Burg } from "@/types/burg";
 import { developmentTip } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
 import { closeEntityDialogs } from "@/ui/dialog/dialog-helpers";
@@ -35,8 +36,9 @@ import {
   prosperityTip,
   renderProsperityPercent
 } from "@/ui/economy-view";
-import { zoomTo } from "@/ui/map/zoom";
-import { tip } from "@/ui/tooltips";
+import { Tooltip } from "@/ui/hover-tooltip";
+import { Camera } from "@/ui/map/camera";
+import { toast } from "@/ui/toasts";
 import { getLatitude, getLongitude } from "@/utils/common-utils";
 import { sentences, t } from "@/utils/i18n";
 import { ensureEl, findEl } from "@/utils/node-utils";
@@ -240,7 +242,8 @@ function open(filters: Filters = {}): void {
     title: t("Burgs Overview"),
     onClose: closeBurgsOverview,
     width: "fit-content",
-    position
+    position,
+    onRefresh: refreshBurgsEditor
   });
 }
 
@@ -580,7 +583,7 @@ function burgHighlightOff(): void {
 function zoomIntoBurg(this: HTMLElement): void {
   const burg = +(this.closest(".states") as HTMLElement).dataset.id!;
   const { x, y } = pack.burgs[burg];
-  zoomTo(x, y, 8, 2000);
+  Camera.zoomTo(x, y, 8, 2000);
 }
 
 function toggleBurgLockStatus(this: HTMLElement): void {
@@ -607,11 +610,11 @@ function openBurgEditor(this: HTMLElement): void {
 function triggerBurgRemove(this: HTMLElement): void {
   const burgId = +(this.closest(".states") as HTMLElement).dataset.id!;
   if (pack.burgs[burgId].capital) {
-    tip(sentences(t("You cannot remove the capital"), t("You must change the state capital first")), false, "error");
+    toast(sentences(t("You cannot remove the capital"), t("You must change the state capital first")), "error");
     return;
   }
   if (pack.markets?.some(m => m.centerBurgId === burgId)) {
-    tip(t("You cannot remove a market center burg. Please remove the market first"), false, "error");
+    toast(t("You cannot remove a market center burg. Please remove the market first"), "error");
     return;
   }
 
@@ -696,7 +699,7 @@ function showBurgsChart(): void {
     });
   const data: BubbleDatum[] = [...states, ...burgs];
   if (data.length < 2) {
-    tip(t("No burgs to show"), false, "error");
+    toast(t("No burgs to show"), "error");
     return;
   }
 
@@ -738,7 +741,7 @@ function showBurgsChart(): void {
     .attr("cy", d => d.y)
     .on("mouseenter", (event: MouseEvent, d) => showInfo(event, d))
     .on("mouseleave", (event: MouseEvent) => hideInfo(event))
-    .on("click", (_event, d) => zoomTo(d.data.x!, d.data.y!, 8, 2000));
+    .on("click", (_event, d) => Camera.zoomTo(d.data.x!, d.data.y!, 8, 2000));
 
   function showInfo(ev: MouseEvent, d: Bubble): void {
     select(ev.target as SVGCircleElement)
@@ -753,7 +756,7 @@ function showBurgsChart(): void {
 
     ensureEl("burgsInfo").innerHTML = /* html */ `${name}. ${parent}. ${`${t("Population")}: ${population}`}`;
     burgHighlightOn(ev);
-    tip(t("Click to zoom"));
+    Tooltip.show(t("Click to zoom"), ev.target as Element);
   }
 
   function hideInfo(ev: MouseEvent): void {
@@ -763,7 +766,7 @@ function showBurgsChart(): void {
     select(ev.target as SVGCircleElement)
       .transition()
       .attr("stroke", null);
-    tip("");
+    Tooltip.hide(ev.target as Element);
   }
 
   function updateChart(this: HTMLSelectElement): void {
@@ -842,61 +845,67 @@ function showBurgsChart(): void {
   });
 }
 
+/** The links that draw the burgs, by burg id */
+async function getPreviewLinks(): Promise<Map<number, string | undefined>> {
+  const links = new Map<number, string | undefined>();
+  for (const burg of pack.burgs.filter(b => b?.i && !b.removed)) links.set(burg.i, (await BurgPreview.get(burg))?.link);
+  return links;
+}
+
 async function downloadBurgsData(): Promise<void> {
+  const links = await getPreviewLinks();
   const { coordinates } = options.map.geography;
   const { scale, urbanization } = options.map.units.population;
   const flows = getFlows();
   const headers = [...CSV_COLUMNS, ...BURG_FIGURES].map(column =>
     column === "Elevation" ? `Elevation (${options.map.units.height.unit})` : column
   );
-  const rows = await Promise.all(
-    pack.burgs
-      .filter(b => b.i && !b.removed)
-      .map(async b => {
-        const province = pack.provinces[pack.cells.province[b.cell]];
-        const temperature = grid.cells.temp[pack.cells.g[b.cell]];
-        const market = Markets.ofBurg(b);
-        return [
-          b.i,
-          b.name,
-          b.meaning ? Meanings.write(b.meaning) : "",
-          province?.i ? province.name : "",
-          province?.i ? province.fullName : "",
-          pack.states[b.state!].name,
-          pack.states[b.state!].fullName,
-          pack.cultures[b.culture!].name,
-          pack.religions[pack.cells.religion[b.cell]].name,
-          b.group,
-          b.type,
-          rn(b.population! * scale * urbanization.rate),
-          market ? Markets.getName(market) : "",
-          rn(b.product || 0, 2),
-          rn(b.population! > 0 ? (b.product || 0) / b.population! : 0, 2),
-          Prosperity.getBurg(b.i!) ? rn(Prosperity.getBurg(b.i!)!.prosperity * 100) : "",
-          rn(b.treasury || 0, 2),
-          adjustmentsToText(b.adjustments),
-          b.x,
-          b.y,
-          getLatitude(b.y, coordinates, options.map.graph.height, 2),
-          getLongitude(b.x, coordinates, options.map.graph.width, 2),
-          parseInt(getHeight(pack.cells.h[b.cell]), 10),
-          b.flying ? (b.altitude ?? "") : "",
-          convertTemperature(temperature),
-          getTemperatureLikeness(temperature),
-          b.capital ? "capital" : "",
-          b.port ? "port" : "",
-          b.citadel ? "citadel" : "",
-          b.walls ? "walls" : "",
-          b.plaza ? "plaza" : "",
-          b.temple ? "temple" : "",
-          b.shanty ? "shanty town" : "",
-          b.coa ? JSON.stringify(b.coa).replace(/"/g, "").replace(/,/g, ";") : "",
-          (await Burgs.getPreview(b)).link,
-          Tags.format(b.tags),
-          ...getBurgFigures(b, flows)
-        ];
-      })
-  );
+  const rows = pack.burgs
+    .filter(b => b.i && !b.removed)
+    .map(b => {
+      const province = pack.provinces[pack.cells.province[b.cell]];
+      const temperature = grid.cells.temp[pack.cells.g[b.cell]];
+      const market = Markets.ofBurg(b);
+      return [
+        b.i,
+        b.name,
+        b.meaning ? Meanings.write(b.meaning) : "",
+        province?.i ? province.name : "",
+        province?.i ? province.fullName : "",
+        pack.states[b.state!].name,
+        pack.states[b.state!].fullName,
+        pack.cultures[b.culture!].name,
+        pack.religions[pack.cells.religion[b.cell]].name,
+        b.group,
+        b.type,
+        rn(b.population! * scale * urbanization.rate),
+        market ? Markets.getName(market) : "",
+        rn(b.product || 0, 2),
+        rn(b.population! > 0 ? (b.product || 0) / b.population! : 0, 2),
+        Prosperity.getBurg(b.i!) ? rn(Prosperity.getBurg(b.i!)!.prosperity * 100) : "",
+        rn(b.treasury || 0, 2),
+        adjustmentsToText(b.adjustments),
+        b.x,
+        b.y,
+        getLatitude(b.y, coordinates, options.map.graph.height, 2),
+        getLongitude(b.x, coordinates, options.map.graph.width, 2),
+        parseInt(getHeight(pack.cells.h[b.cell]), 10),
+        b.flying ? (b.altitude ?? "") : "",
+        convertTemperature(temperature),
+        getTemperatureLikeness(temperature),
+        b.capital ? "capital" : "",
+        b.port ? "port" : "",
+        b.citadel ? "citadel" : "",
+        b.walls ? "walls" : "",
+        b.plaza ? "plaza" : "",
+        b.temple ? "temple" : "",
+        b.shanty ? "shanty town" : "",
+        b.coa ? JSON.stringify(b.coa).replace(/"/g, "").replace(/,/g, ";") : "",
+        links.get(b.i),
+        Tags.format(b.tags),
+        ...getBurgFigures(b, flows)
+      ];
+    });
   Csv.download("Burgs", headers, rows);
 }
 
@@ -951,9 +960,7 @@ async function uploadBurgsCsv(text: string): Promise<void> {
   // other rows and this row's own edits change these, so compare with the values as downloaded
   const burgs = pack.burgs.filter(burg => burg?.i && !burg.removed);
   const capitals = new Set(burgs.filter(burg => burg.capital).map(burg => burg.i));
-  const links = new Map(
-    await Promise.all(burgs.map(async burg => [burg.i, (await Burgs.getPreview(burg)).link] as const))
-  );
+  const links = await getPreviewLinks();
   const updated = await Controllers.CsvUpload.update(
     text,
     [...CSV_COLUMNS, ...BURG_FIGURES],

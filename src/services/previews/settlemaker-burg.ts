@@ -1,10 +1,10 @@
 import { polygonContains } from "d3";
 import { buildBurgContext } from "@/model/physical/burg-context";
-import type { Burg } from "@/model/political/burgs-generator";
 import { surveyBurgWater } from "@/services/previews/burg-water-survey";
 import type { AzgaarBurgInput } from "@/services/previews/settlemaker";
 import { buildSettlemakerUrl, SETTLEMAKER_BASE_URL } from "@/services/previews/settlemaker";
 import type { RiverSurvey, WaterSurvey } from "@/services/previews/water-context-types";
+import type { Burg } from "@/types/burg";
 
 /** Override the supporting production renderer for local testing or another deployment. */
 export const MEASURED_WATER_RENDERER =
