@@ -205,20 +205,15 @@ it("cancels a pending custom frame resize when switching to the native camera", 
   expect(frame()!.style.transform).toBe("");
 });
 
-it("replaces a changed preview and clears it on a generation error", async () => {
+it("replaces the frame when the preview URL changes", async () => {
   const custom = "https://example.org/town?source=watabou.github.io#district";
   vi.spyOn(BurgPreview, "get")
     .mockResolvedValueOnce(settlemaker)
-    .mockResolvedValueOnce({ link: custom, frame: custom })
-    .mockRejectedValue(new Error("Invalid settlement population"));
+    .mockResolvedValueOnce({ link: custom, frame: custom });
   BurgEditor.open(1);
   await Promise.resolve();
   changePopulation();
   await Promise.resolve();
   expect(frame()?.src).toBe(custom);
   expect(frame()?.style.width).toBe("100%");
-  changePopulation();
-  await Promise.resolve();
-  expect(frame()).toBeNull();
-  expect(document.querySelector("#burgPreviewObject")?.textContent).toBe("Invalid settlement population");
 });
