@@ -110,7 +110,7 @@ class OptionsModel {
         graph: { width: 1280, height: 800, density: DEFAULT_DENSITY, sampling: "square", jitter: DEFAULT_JITTER },
         geography: { mapSize: null, latitude: null, longitude: null },
         template: "",
-        resolveDepressionsSteps: 250,
+        tectonics: null,
         lakeElevationLimit: 20,
         cultures: { limit: 12, set: "world", sizeVariety: 4, growthRate: 1 },
         states: { limit: 18, sizeVariety: 4, growthRate: 1 },
@@ -123,9 +123,10 @@ class OptionsModel {
         notesPinned: false,
         emblems: { showAll: false, shape: "culture" },
         labels: { showAll: false },
+        legends: {},
         climate: { mode: "date" },
         heightmapEditor: { renderOcean: false, showDrainage: false, allowErosion: true },
-        performance: { shapeRendering: "optimizeSpeed", stateHalos: false, viewportRedraw: "settled" }, // "speed"
+        performance: { shapeRendering: "optimizeSpeed", viewportRedraw: "settled" }, // "speed"
         onLoad: "random",
         debug: [],
         language: "",
@@ -273,7 +274,6 @@ class OptionsModel {
 
     // the slider holds a density step; the cell count it stands for is derived where it is used
     graph.density = Pins.rolls("points") ? DEFAULT_DENSITY : Pins.valueOr("points", graph.density);
-    generation.resolveDepressionsSteps = Pins.valueOr("resolveDepressionsSteps", generation.resolveDepressionsSteps);
     generation.lakeElevationLimit = Pins.valueOr("lakeElevationLimit", generation.lakeElevationLimit);
     generation.geography = {
       mapSize: Pins.valueOr<number | null>("mapSize", null),

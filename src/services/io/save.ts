@@ -1,7 +1,7 @@
 import { GraphOverride } from "@/model/graph/graph-override";
 import { mapHistory } from "@/model/map-history";
 import { Notes } from "@/model/story/notes";
-import { Layers } from "@/renderers/layers";
+import { Layers } from "@/renderers/layers/layers";
 import { Services } from "@/services";
 import { getUsedFonts } from "@/services/fonts";
 import { getFileName } from "@/services/io/file-name";
@@ -21,6 +21,13 @@ import { rn } from "@/utils/number-utils";
 
 type Writer = () => Promise<void>;
 
+let host: (() => void) | undefined;
+
+/** Hand saves to machine over to the app the Generator is opened in; view-only copies still go to a picked file */
+const setHost = (requestSave: () => void): void => {
+  host = requestSave;
+};
+
 const toStorage = (): Promise<void> =>
   save(async () => {
     await writeToStorage(prepareMapData(), "quick");
@@ -28,7 +35,7 @@ const toStorage = (): Promise<void> =>
     void navigator.storage?.persist?.(); // ask the browser not to evict the saves; asked on a user gesture only
   });
 const toMachine = (overwrite = false, viewOnly = false): Promise<void> =>
-  save(() => writeToMachine(overwrite, viewOnly));
+  save(async () => (host && !viewOnly ? host() : writeToMachine(overwrite, viewOnly)));
 const toDropbox = (viewOnly = false): Promise<void> =>
   save(() => writeToDropbox(prepareMapData(viewOnly), mapFileName(viewOnly)));
 
@@ -95,8 +102,8 @@ function prepareMapData(viewOnly = false): string {
   const layers = JSON.stringify(Layers.state);
   const graphOverride = JSON.stringify(GraphOverride.state);
 
-  const { spacing, cellsX, cellsY, boundary, points, features } = grid;
-  const gridGeneral = JSON.stringify({ spacing, cellsX, cellsY, boundary, points, features });
+  const { spacing, cellsX, cellsY, boundary, points, features, plates } = grid;
+  const gridGeneral = JSON.stringify({ spacing, cellsX, cellsY, boundary, points, features, plates });
   const packFeatures = JSON.stringify(pack.features);
   const cultures = JSON.stringify(pack.cultures);
   const states = JSON.stringify(pack.states);
@@ -176,7 +183,8 @@ function prepareMapData(viewOnly = false): string {
     legends,
     pack.cells.prosperity,
     pack.cells.development,
-    events
+    events,
+    grid.cells.plate ?? "" // none until something needs the plates
   ].join("\r\n");
   return mapData;
 }
@@ -223,4 +231,4 @@ async function writeToDropbox(mapData: string, filename: string): Promise<void> 
   toast(t("Map is saved to your Dropbox"), "success");
 }
 
-export const Save = { toStorage, toMachine, toDropbox, prepareMapData, writeToStorage };
+export const Save = { toStorage, toMachine, toDropbox, prepareMapData, writeToStorage, setHost };

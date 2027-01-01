@@ -4,7 +4,7 @@ import type { WheelNode } from "@/ui/map-wheel/types";
 import type { WheelRoots, WheelState } from "@/ui/map-wheel/wheel";
 import { handleKey } from "@/ui/map-wheel/wheel";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: () => false } }));
+vi.mock("@/renderers/layers/layers", () => ({ Layers: { isOn: () => false } }));
 
 const leaf = (label: string, extra: Partial<WheelNode> = {}): WheelNode => ({ label, icon: "icon-star", ...extra });
 const roots: WheelRoots = {

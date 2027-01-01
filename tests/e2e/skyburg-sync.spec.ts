@@ -5,7 +5,7 @@ declare const FMG: {
   Burgs: typeof import("../../src/model/political/burgs-generator").Burgs;
   Production: typeof import("../../src/model/economy/production-generator").Production;
   Markets: typeof import("../../src/model/economy/markets-generator").Markets;
-  Layers: typeof import("../../src/renderers/layers").Layers;
+  Layers: typeof import("../../src/renderers/layers/layers").Layers;
   Controllers: typeof import("../../src/controllers").Controllers;
   Services: typeof import("../../src/services").Services;
   Dialog: typeof import("../../src/ui/dialog/dialog").Dialog;

@@ -10,7 +10,7 @@ const { RouteEditor, RegimentEditor, BurgEditor } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/controllers", () => ({ Controllers: { RouteEditor, RegimentEditor, BurgEditor } }));
-vi.mock("@/renderers/draw-legend", () => ({
+vi.mock("@/renderers/layers/legend/draw-legend", () => ({
   dragLegendBox: vi.fn(),
   redrawLegend: vi.fn(),
   legendBoxFromEvent: vi.fn()

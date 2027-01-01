@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { Layers } from "@/renderers/layers";
+import { Layers } from "@/renderers/layers/layers";
 import { SYSTEM_PRESETS } from "@/services/style-presets";
 import { ITEM_CAPS, MAX_DEPTH } from "@/ui/map-wheel/geometry";
 import {

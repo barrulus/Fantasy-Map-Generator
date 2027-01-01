@@ -282,7 +282,7 @@ Azgaar's Fantasy Map Generator (FMG) and Roblox Studio are two separate tools th
 
 ### Is there any way for me to take a small snippet of a map and make that a new map?
 
-Yes, you can use Submap tool for that. Submap is a tool that generates a new map out of a part of the current one. Menu -> Tools -> Submap
+Yes, you can use Submap tool for that. Submap is a tool that generates a new map out of a part of the current one. Menu -> Tools -> Submap. While its dialog is open, drag over the map to draw a box around the land you need: the submap shows all of the box as large as it fits. The box is widened to the proportions of the map, the dashed outline and the preview show what the new map will hold. Draw again to change it, click on the map to take what is on screen instead. To move around use the mouse wheel and the arrow keys
 
 ### Is there a way to generate heightmap based on current one? Basically I want to keep roughly same shape of continents but regenerate details \ add more islands
 
@@ -494,7 +494,7 @@ The state does not consume enough of its units' goods, such as arms, horses, art
 
 ### Is there any way I can, after making a map, select a specific state and only work on that state as a seperate map?
 
-No, but you could visually fog the other states by pinning the State you want on the Sates Editor window, or make a submap that mostly encompasses the territory of the desired state (zoom in until your state is occupying most of the screen and then use the Submap tool)
+No, but you could visually fog the other states by pinning the State you want on the Sates Editor window, or make a submap that mostly encompasses the territory of the desired state (open the Submap tool and drag over the map to draw a box around the state)
 
 ### How to increase the map size?
 
@@ -586,7 +586,11 @@ Follow the steps. 1. Save the map to the browser (F6). 2. Go to Options -> Confi
 
 ### How the map is rendered? Is it on GPU or CPU?
 
-The browser draws the map as SVG, which is not fully GPU-accelerated, so big maps can lag. If it does, set the Performance preset in the Options tab to Speed
+On both. Labels, relief, burg icons and markers are drawn on the GPU with WebGL2. The ocean, emblems and moving trade markers are pictures on a canvas. The rest, such as states, rivers, borders and routes, is SVG drawn by the browser, so big maps can still lag. If yours does, set the Performance preset in the Options tab to Speed
+
+### Labels, relief, burg icons and markers are not shown on the map, what should I do?
+
+First check that the layers are on in the Layers tab. If they are, your browser may not provide WebGL2, which draws them. Turn on graphics acceleration in the browser settings (in Chrome: Settings -> System -> Use graphics acceleration when available) and restart the browser. If it doesn't help, update the browser and the graphics driver. Virtual machines, remote desktops and strict privacy modes can block WebGL2 too
 
 ### If I've changed a setting, how do I generate a new map without changing the seed number?
 
@@ -882,7 +886,11 @@ Pick Ink, Cinderwood or Frostbite in the preset select at the top of the Style t
 
 ### What do Quality, Balance and Speed change?
 
-They are Performance presets in the Options tab. Quality looks best; Speed is fastest, as it hides state halos and redraws the map only after you stop zooming; Balance sits between. They change only the display, not the map
+They are Performance presets in the Options tab. Quality looks best; Speed is fastest, as it redraws the map only after you stop zooming; Balance sits between. They change only the display, not the map
+
+### How do I remove the glow along state borders?
+
+In the Style tab select the States element and untick States halo
 
 ### How do i customize heightmap color?
 
@@ -1108,6 +1116,10 @@ Yes, route groups are configurable. Open a route (or the Routes Overview) and go
 
 Click the object (a state, burg, marker, river and most others) and press its notes button. The notes editor supports formatting, links and images. Tools -> Notes lists all notes
 
+### Can I export my map to Obsidian?
+
+Yes. Open Export -> Export to Markdown -> Obsidian Vault, unzip the file, choose "Open folder as vault" in Obsidian and then "Trust author and enable plugins". The map opens beside the pages. States, provinces, burgs, cultures, religions, markers and events become linked pages with their data and notes. The export goes one way, changes made in Obsidian don't come back to the map
+
 ### Can I link to my Obsidian notes?
 
 Yes. In Obsidian right-click a note -> Copy path -> as Obsidian URL, then paste it as a link in the Notes Editor. The link opens the note in Obsidian on a computer that has the same vault
@@ -1141,6 +1153,12 @@ Groups like capital, city, town, village or fort set a burg's icon and label sty
 Yes. Click on a burg to open the Burg Editor - it shows a live preview of the town. The default generator is Settlemaker, which draws the town with the roads, rivers, lakes and coast your map has around it. Scroll to zoom, drag to pan, or open the town in a new tab to edit and export it. The town is drawn in your browser: what the map tells about it stays in the link and is not sent to the Settlemaker server
 
 To use another generator, click the gear next to Group, pick one under Preview generator (Settlemaker, Watabou's City, Village and Dwelling generators or Magna Urbis) and press Apply. Magna Urbis takes longer to draw than the others, 5 to 12 seconds for most towns, and its towns are not shown on exported Atlas pages. Saved maps keep the generators they had. The browser remembers burg groups too, so if you used the Generator before v1.164.0, new maps still use Watabou until you pick Settlemaker there. Restore and then Apply also brings Settlemaker back, but resets all burg groups to the default ones. A custom link set for a burg goes before the generator of its group
+
+### How do I change the style of a burg preview?
+
+Choose a style above the preview in the Burg Editor. This changes the style for every burg in the same group. To set several groups at once, click the gear next to Group and use the Preview style column. The copy button beside a style applies it to all groups using the same generator. Press Apply to save the changes.
+
+Settlemaker, Watabou City and Watabou Village start with Natural and each offer their own styles. Burgs with custom links keep their own appearance.
 
 ### How do I save my own map style?
 

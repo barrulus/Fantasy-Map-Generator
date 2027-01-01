@@ -16,15 +16,31 @@ const RELIEF = 40; // metres, a smaller change of height is flat
  * The contract: https://github.com/barrulus/settlemaker/blob/master/docs/url-api.md */
 class SettlemakerGenerator implements PreviewGenerator {
   readonly name = "Settlemaker";
+  readonly styles = [
+    "natural",
+    "medieval",
+    "classic",
+    "parchment",
+    "blueprint",
+    "bw",
+    "ink",
+    "night",
+    "ancient",
+    "colour",
+    "simple"
+  ];
   readonly site = "settlemaker.com/fmg";
   readonly resetMessage = { type: "settlemaker:reset-camera" };
 
   /** From 0.5 KB inland to 25 KB on a broken coast. The part after # is not sent to any server */
-  async getLink(burg: Burg): Promise<string> {
-    if (import.meta.env.VITE_SETTLEMAKER_WATER_CONTEXT_URL || import.meta.env.VITE_SETTLEMAKER_WATER_SURVEY_RADIUS_M)
-      return (await createSettlemakerPreview(burg)).link;
+  async getLink(burg: Burg, theme = this.styles[0]): Promise<string> {
+    if (import.meta.env.VITE_SETTLEMAKER_WATER_CONTEXT_URL || import.meta.env.VITE_SETTLEMAKER_WATER_SURVEY_RADIUS_M) {
+      const url = new URL((await createSettlemakerPreview(burg)).link);
+      url.searchParams.set("theme", theme);
+      return url.href;
+    }
     const payload = { v: 1, geometryEncoding: "xy-tuples", burg: this.describe(burg), seed: this.getSeed(burg) };
-    return `https://${this.site}#i=${await this.compress(JSON.stringify(payload))}`;
+    return `https://${this.site}?theme=${theme}#i=${await this.compress(JSON.stringify(payload))}`;
   }
 
   getFrameLink(link: string): string {
@@ -57,6 +73,8 @@ class SettlemakerGenerator implements PreviewGenerator {
 
   private describe(burg: Burg) {
     const population = Math.max(Burgs.getPeople(burg), 1);
+    const gridCell = pack.cells.g[burg.cell];
+    const hasClimate = Number.isFinite(grid.cells.temp?.[gridCell]) && Number.isFinite(grid.cells.prec?.[gridCell]);
     return {
       name: burg.name || "Unnamed",
       group: burg.group,
@@ -65,7 +83,8 @@ class SettlemakerGenerator implements PreviewGenerator {
       elevation: heightToMeters(grid.cells.h[pack.cells.g[burg.cell]]),
       temperature: grid.cells.temp[pack.cells.g[burg.cell]],
       population,
-      biome: this.getBiome(burg.cell),
+      koppen: hasClimate ? Koppen.getClass(burg.cell) : undefined,
+      biome: options.map.biomes[pack.cells.biome[burg.cell]].name,
       port: Boolean(burg.port),
       citadel: Boolean(burg.citadel),
       walls: Boolean(burg.walls),
@@ -77,14 +96,6 @@ class SettlemakerGenerator implements PreviewGenerator {
       harbourSize: burg.port ? this.getHarborSize(burg.cell, population) : undefined,
       ...this.getWater(burg, population)
     };
-  }
-
-  /** Settlemaker draws wetlands as warm ones */
-  private getBiome(cell: number): string {
-    const { name, types } = options.map.biomes[pack.cells.biome[cell]];
-    const isPolar = types?.includes("wetland") && Koppen.is(cell, "E");
-    if (!isPolar) return name;
-    return Koppen.is(cell, "EF") ? "Glacier" : "Tundra";
   }
 
   /** Degrees clockwise from the north */

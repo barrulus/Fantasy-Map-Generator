@@ -9,8 +9,8 @@ import { cellEndpointLabel, getCellPoint, resolveCellPlace } from "@/model/story
 import { Journeys } from "@/model/story/journeys/journeys-generator";
 import { Transports } from "@/model/story/journeys/transports-generator";
 import { convertSpeed, formatSpeed, getDistanceUnit, parseSpeed } from "@/model/units";
-import { startJourneyTravel, stopJourneyTravel } from "@/renderers/journey-travel";
-import { Layers } from "@/renderers/layers";
+import { startJourneyTravel, stopJourneyTravel } from "@/renderers/layers/journey-travel";
+import { Layers } from "@/renderers/layers/layers";
 import { Csv } from "@/services/io/csv";
 import type { Journey, JourneySegment } from "@/types/journey";
 import { Dialog } from "@/ui/dialog/dialog";
