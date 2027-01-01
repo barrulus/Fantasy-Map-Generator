@@ -1,4 +1,4 @@
-import { Layers } from "@/renderers/layers";
+import { Layers } from "@/renderers/layers/layers";
 import { DRAWER_ID } from "@/ui/map-wheel/drawer";
 import type { Sector } from "@/ui/map-wheel/geometry";
 import {

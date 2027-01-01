@@ -18,6 +18,7 @@ import { requireName, requireOneOf } from "@/utils/validation-utils";
 
 export const MIN_FLUX_TO_FORM_RIVER = 30;
 export const MIN_NAVIGABLE_FLUX = 100;
+const RAIN_SHARE = 0.7; // of the rain that gets to rivers: new maps are rolled at about 170% of Earth's rain
 export const DEFAULT_RIVER_GROUP = "regular";
 
 export interface River {
@@ -55,6 +56,7 @@ class RiverModule {
   private LENGTH_FACTOR = 200;
   private LENGTH_STEP_WIDTH = 1 / this.LENGTH_FACTOR;
   private LENGTH_PROGRESSION = [1, 1, 2, 3, 5, 8, 13, 21, 34].map(n => n / this.LENGTH_FACTOR);
+  readonly CURVE = curveCatmullRom.alpha(0.1);
   private lineGen = line().curve(curveBasis);
 
   riverTypes = {
@@ -93,6 +95,11 @@ class RiverModule {
     return cells.r[cell];
   }
 
+  /** the rain of a cell that gets to rivers, in flux units */
+  private getRain(cell: number): number {
+    return grid.cells.prec[pack.cells.g[cell]] * RAIN_SHARE;
+  }
+
   addDownhill(initialCell: number): { error?: string } {
     const { cells, rivers } = pack;
     let cell = initialCell;
@@ -100,7 +107,7 @@ class RiverModule {
     let riverId = this.getNextId(rivers);
     let parent = riverId;
 
-    cells.fl[cell] = grid.cells.prec[cells.g[cell]];
+    cells.fl[cell] = this.getRain(cell);
     const heights = this.alterHeights();
     this.resolveDepressions(heights);
 
@@ -154,7 +161,7 @@ class RiverModule {
       oldRiverCells.forEach(oldCell => {
         if (heights[oldCell] > heights[nextCell]) {
           cells.r[oldCell] = 0;
-          cells.fl[oldCell] = grid.cells.prec[cells.g[oldCell]];
+          cells.fl[oldCell] = this.getRain(oldCell);
         } else {
           riverCells.push(oldCell);
           cells.fl[oldCell] += cells.fl[cell];
@@ -240,20 +247,18 @@ class RiverModule {
       else riversData[riverId].push(cellId);
     };
 
-    // Accumulate in floats: per-cell rain is precipitation / cellsNumberModifier, which drops
-    // below 1 at high density and truncates to nothing in the Uint16 flux array
+    // Keep fractional rain until the full upstream flow has accumulated.
     const flux = new Float64Array(cells.i.length);
-    // rivers carry all the rain; lakes are fed only by the runoff, carried alongside
+    // rivers carry a fixed share of the rain; lakes are fed only by the runoff, carried alongside
     const runoff = new Float32Array(cells.i.length);
     let lakeWater = new Float64Array(0); // the flux each lake gets, to pass on what does not evaporate
 
     const drainWater = () => {
       const cellsNumberModifier = (options.map.graph.points / 10000) ** 0.25;
 
-      const prec = grid.cells.prec;
       const land = cells.i.filter((i: number) => h[i] >= 20).sort((a: number, b: number) => h[b] - h[a]);
       const { outCells: lakeOutCells, water } = Lakes.defineClimateData(h);
-      lakeWater = water;
+      lakeWater = water.map(rain => rain * RAIN_SHARE);
 
       // pre-compute map from outCell to qualifying lake features
       const outCellToLakes = new Map<number, Feature[]>();
@@ -265,7 +270,7 @@ class RiverModule {
       }
 
       for (const i of land) {
-        flux[i] += prec[cells.g[i]] / cellsNumberModifier; // add flux from precipitation
+        flux[i] += this.getRain(i) / cellsNumberModifier; // add flux from precipitation
         runoff[i] += Lakes.getRunoff(i) / cellsNumberModifier;
 
         // create lake outlet if lake is not in deep depression and its supply exceeds evaporation
@@ -510,7 +515,7 @@ class RiverModule {
     this.coolLava(pack.rivers);
 
     if (allowErosion) {
-      cells.h = Uint8Array.from(h); // apply gradient
+      cells.h = Uint8Array.from(h, height => Math.min(height, 100)); // apply gradient
       downcutRivers(); // downcut river beds
     }
   }
@@ -602,58 +607,41 @@ class RiverModule {
     });
   }
 
-  // depression filling algorithm (for a correct water flux modeling)
-  // Priority-flood (Barnes 2014): each land cell is processed in
-  // monotonically non-decreasing height order from the lowest boundary
-  // cell upward, and any neighbour below the current processing height
-  // is raised to currentHeight + EPSILON, guaranteeing a descent path
-  // from every interior cell to a boundary in one pass.
+  /** Fill depressions from the water and map edge inwards, so that every land cell has a lower neighbor (priority flood).
+   * An open lake rises just above its lowest shore cell, which becomes its outlet; closed lakes are sinks */
   resolveDepressions(h: number[]) {
     const { cells, features } = pack;
-    const lakes = features.filter(feature => feature?.type === "lake");
+    const visited = new Uint8Array(h.length);
+    const queue = new FlatQueue(); // cells by level, open lakes as negative feature ids
+    const openLake = (i: number) => {
+      const feature = features[cells.f[i]];
+      return h[i] < 20 && feature.type === "lake" && !feature.closed ? feature : null;
+    };
 
-    const EPSILON = 0.1;
-    const cellCount = cells.h.length;
-    const processed = new Uint8Array(cellCount);
-    const queue = new FlatQueue();
-
-    // Seed: every water cell and every border cell at its current height.
-    for (let i = 0; i < cellCount; i++) {
-      if (h[i] < 20 || cells.b[i]) {
-        queue.push(i, h[i]);
-        processed[i] = 1;
-      }
+    for (const i of cells.i) {
+      if (h[i] >= 20 ? !cells.b[i] : openLake(i)) continue;
+      visited[i] = 1;
+      queue.push(i, h[i] < 20 ? features[cells.f[i]].height || h[i] : h[i]);
     }
 
+    const floodedLakes = new Set<number>();
     while (queue.length) {
-      const currentHeight = queue.peekValue();
-      const current = queue.pop();
-      const neighbors = cells.c[current];
-      for (let n = 0; n < neighbors.length; n++) {
-        const next = neighbors[n];
-        if (processed[next]) continue;
-        processed[next] = 1;
-        // Carve: ensure next is at least slightly above currentHeight
-        // so flow descends from next → current.
-        if (h[next] <= currentHeight) h[next] = currentHeight + EPSILON;
-        queue.push(next, h[next]);
+      const level = queue.peekValue();
+      const id = queue.pop();
+      for (const c of id < 0 ? features[-id].shoreline : cells.c[id]) {
+        if (visited[c]) continue;
+        const lake = openLake(c);
+        if (lake) {
+          if (floodedLakes.has(lake.i)) continue;
+          floodedLakes.add(lake.i);
+          lake.height = Math.max(lake.height, level + 0.2);
+          queue.push(-lake.i, lake.height);
+        } else {
+          visited[c] = 1;
+          if (h[c] <= level) h[c] = level + 0.1;
+          queue.push(c, h[c]);
+        }
       }
-    }
-
-    // Resolve lake heights against the (now-monotonic) heights array.
-    for (const l of lakes) {
-      if (l.closed) continue;
-      let minHeight = Infinity;
-      for (let si = 0; si < l.shoreline.length; si++) {
-        const sh = h[l.shoreline[si]];
-        if (sh < minHeight) minHeight = sh;
-      }
-      if (minHeight === Infinity || minHeight >= 100) {
-        l.closed = true;
-        continue;
-      }
-      if (l.height > minHeight) continue;
-      l.height = minHeight + 0.2;
     }
   }
 
@@ -762,25 +750,27 @@ class RiverModule {
     return rn(Math.min(flux ** 0.9 / this.FLUX_FACTOR, this.MAX_FLUX_WIDTH), 2);
   }
 
+  /** half-width at every point of a meandered course */
+  getOffsets(points: [number, number, number][], widthFactor: number, startingWidth: number): number[] {
+    let flux = 0;
+    return points.map(([, , pointFlux], pointIndex) => {
+      if (pointFlux > flux) flux = pointFlux;
+      return this.getOffset({ flux, pointIndex, widthFactor, startingWidth });
+    });
+  }
+
   // build polygon from a list of points and calculated offset (width)
   getRiverPath(points: [number, number, number][], widthFactor: number, startingWidth: number) {
-    this.lineGen.curve(curveCatmullRom.alpha(0.1));
+    this.lineGen.curve(this.CURVE);
+    const offsets = this.getOffsets(points, widthFactor, startingWidth);
     const riverPointsLeft: [number, number][] = [];
     const riverPointsRight: [number, number][] = [];
-    let flux = 0;
 
     for (let pointIndex = 0; pointIndex < points.length; pointIndex++) {
       const [x0, y0] = points[pointIndex - 1] || points[pointIndex];
-      const [x1, y1, pointFlux] = points[pointIndex];
+      const [x1, y1] = points[pointIndex];
       const [x2, y2] = points[pointIndex + 1] || points[pointIndex];
-      if (pointFlux > flux) flux = pointFlux;
-
-      const offset = this.getOffset({
-        flux,
-        pointIndex,
-        widthFactor,
-        startingWidth
-      });
+      const offset = offsets[pointIndex];
       const angle = Math.atan2(y0 - y2, x0 - x2);
       const sinOffset = Math.sin(angle) * offset;
       const cosOffset = Math.cos(angle) * offset;
@@ -1041,7 +1031,7 @@ class RiverModule {
     cells.r.forEach((owner, cell) => {
       if (owner !== river.i || course.has(cell)) return;
       cells.r[cell] = 0;
-      cells.fl[cell] = grid.cells.prec[cells.g[cell]];
+      cells.fl[cell] = this.getRain(cell);
       cells.conf[cell] = 0;
     });
 
@@ -1066,7 +1056,7 @@ class RiverModule {
     cells.r.forEach((r, i) => {
       if (!r || !riversToRemove.includes(r)) return;
       cells.r[i] = 0;
-      cells.fl[i] = grid.cells.prec[cells.g[i]];
+      cells.fl[i] = this.getRain(i);
       cells.conf[i] = 0;
     });
     pack.rivers = pack.rivers.filter(r => !riversToRemove.includes(r.i));

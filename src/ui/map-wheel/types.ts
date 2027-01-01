@@ -1,4 +1,4 @@
-import type { LayerId } from "@/renderers/layers";
+import type { LayerId } from "@/renderers/layers/layers";
 /** A form-shaped corner of the app the wheel cannot express as sectors, hosted in the side drawer */
 export interface DrawerSpec {
   /** id of the live element to host, e.g. "optionsContent" */

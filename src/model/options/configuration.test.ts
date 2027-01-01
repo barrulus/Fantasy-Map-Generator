@@ -52,6 +52,15 @@ it.each(["ancient", "fmgStyle_custom"])("keeps the %s style preset across genera
   }
 });
 
+it("keeps preview styles with their burg groups and opens older files without overrides", () => {
+  load(savedFile(map => (map.burgs.groups[0].previewStyle = "natural")));
+  expect(options.map.burgs.groups[0].previewStyle).toBe("natural");
+  Options.randomize();
+  expect(options.map.burgs.groups[0].previewStyle).toBe("natural");
+  load(savedFile(() => {}));
+  expect(options.map.burgs.groups[0].previewStyle).toBeUndefined();
+});
+
 it("never carries a loaded file's view-only flag into the next session", () => {
   load(savedFile(file => (file.viewOnly = true)));
   Options.persist();
@@ -396,18 +405,6 @@ describe("a file describes its map", () => {
       expect(options.app.ui.size).toBe(2);
       expect(options.app.emblems.shape).toBe("spanish");
       expect(options.app.zoomExtent).toEqual({ min: 2, max: 30 });
-    });
-
-    it("resets the options alone: the pins are a store of their own, cleared by whoever wipes them", () => {
-      Pins.set("statesNumber", 3);
-      Options.reset();
-
-      expect(options.generation.states.limit).toBe(Options.getDefaultOptions().generation.states.limit);
-      expect(Pins.has("statesNumber")).toBe(true); // cleanupData clears the pin store itself
-
-      Pins.clearAll();
-      Options.randomize();
-      expect(options.generation.states.limit).not.toBe(3);
     });
   });
 

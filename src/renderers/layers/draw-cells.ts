@@ -1,0 +1,59 @@
+import { Grid } from "@/model/graph/grid-generator";
+import { Pack } from "@/model/graph/pack-generator";
+import { writeIndexes } from "@/renderers/layers/indexes";
+import type { Layer } from "@/renderers/layers/layer";
+import { Layers } from "@/renderers/layers/layers";
+import { ViewportLayers, type ViewportRenderContext } from "@/renderers/viewport/viewport-renderer";
+import { rn } from "@/utils/number-utils";
+
+const indexes = ViewportLayers.register({ id: "cellIndexes", render: reconcileIndexes });
+
+const isGridMode = () => options.app.mode === "heightmap"; // the heightmap editor works on the grid graph
+
+// One path for every cell breaks GPU rasterization somewhere past 250K cells: Chromium drops the
+// draw and the layer goes blank. Bounded paths keep each draw op within what the raster handles.
+const CELLS_PER_PATH = 50000;
+
+export function drawCells(layer: Layer): void {
+  const cellIds = (isGridMode() ? grid.cells.i : pack.cells.i) as ArrayLike<number>;
+  const getPolygon = isGridMode()
+    ? (cellId: number) => Grid.getPolygon(cellId)
+    : (cellId: number) => Pack.getPolygon(cellId);
+
+  const paths: string[] = [];
+  for (let start = 0; start < cellIds.length; start += CELLS_PER_PATH) {
+    let d = "";
+    for (let i = start; i < Math.min(start + CELLS_PER_PATH, cellIds.length); i++) d += `M${getPolygon(cellIds[i])}`;
+    paths.push(`<path d="${d}" />`);
+  }
+  const cells = layer.getEl();
+  cells.querySelectorAll(":scope > path").forEach(path => {
+    path.remove();
+  });
+  cells.insertAdjacentHTML("afterbegin", paths.join(""));
+  indexes.render();
+}
+
+function reconcileIndexes({ root, bounds }: ViewportRenderContext): void {
+  const group = Layers.get("cells").find(root, "cellIndexes");
+  if (!group) return;
+  const { show, size, dx, dy } = styles.cells.groups.cellIndexes.options;
+  if (!show || !Layers.isOn("cells")) return void group.replaceChildren();
+
+  const cellIds = (isGridMode() ? grid.cells.i : pack.cells.i) as ArrayLike<number>;
+  const points = isGridMode() ? grid.points : pack.cells.p;
+  const spacing = grid.spacing || 10;
+  const fontSize = rn(spacing * size, 2);
+  const margin = spacing + fontSize * Math.max(Math.abs(dx), Math.abs(dy));
+  const { x0, y0, x1, y1 } = bounds;
+
+  const markup: string[] = [];
+  for (let i = 0; i < cellIds.length; i++) {
+    const cellId = cellIds[i];
+    const [x, y] = points[cellId];
+    if (x < x0 - margin || x > x1 + margin || y < y0 - margin || y > y1 + margin) continue;
+    markup.push(`<text x="${x}" y="${y}">${cellId}</text>`);
+  }
+
+  writeIndexes(group, markup, fontSize, dx, dy);
+}

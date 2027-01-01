@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { IceEditor } from "@/controllers/physical/ice-editor";
 import type { Ice } from "@/model/physical/ice-generator";
 
-vi.mock("@/renderers/layers", () => ({
+vi.mock("@/renderers/layers/layers", () => ({
   Layers: {
     isOn: () => true,
     show: vi.fn(),

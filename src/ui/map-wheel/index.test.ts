@@ -6,7 +6,7 @@ import { clampCentre, closeMapWheel, openMapWheel } from "@/ui/map-wheel/index";
 import { FILLS } from "@/ui/map-wheel/palette";
 import type { WheelRoots } from "@/ui/map-wheel/wheel";
 
-vi.mock("@/renderers/layers", () => ({ Layers: { isOn: () => false } }));
+vi.mock("@/renderers/layers/layers", () => ({ Layers: { isOn: () => false } }));
 
 const roots: WheelRoots = {
   menu: () => [{ label: "Layers", icon: "icon-eye", run: () => {} }],

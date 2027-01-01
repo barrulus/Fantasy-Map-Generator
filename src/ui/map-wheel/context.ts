@@ -2,8 +2,8 @@ import { Controllers } from "@/controllers";
 import type { LabelType } from "@/model/annotations/labels-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { NameBases } from "@/model/society/names/name-bases";
-import type { LayerId } from "@/renderers/layers";
-import { Layers } from "@/renderers/layers";
+import type { LayerId } from "@/renderers/layers/layers";
+import { Layers } from "@/renderers/layers/layers";
 import { Camera } from "@/ui/map/camera";
 import { getPointer } from "@/utils/node-utils";
 // What a right-click on the map is about, and what can be done with it.

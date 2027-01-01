@@ -1,6 +1,6 @@
 import { layerLabel } from "@/data/layer-labels";
 import { stylesSchema } from "@/model/styles/styles-schema";
-import { getLabelsData } from "@/renderers/labels/label-data";
+import { getLabelsData } from "@/renderers/layers/labels/label-data";
 import type { StyleElement } from "@/types/styles";
 import { t } from "@/utils/i18n";
 // The style elements and their user-named groups, as the editor and its dialogs list them

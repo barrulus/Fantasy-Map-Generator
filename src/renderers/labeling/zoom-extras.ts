@@ -6,7 +6,7 @@ import {
   setStateLabelObstacles
 } from "@/renderers/labeling/label-collision";
 import { groupRank } from "@/renderers/labeling/tier-table";
-import { Layers } from "@/renderers/layers";
+import { Layers } from "@/renderers/layers/layers";
 import type { ViewportRenderContext } from "@/renderers/viewport/viewport-renderer";
 import { ViewportLayers } from "@/renderers/viewport/viewport-renderer";
 

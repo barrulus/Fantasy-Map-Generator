@@ -234,7 +234,8 @@ t,
 }
 
 [data-layer="states"] > [data-group="statesHalo"] {
-  fill: none;
+  pointer-events: none;
+  fill-rule: evenodd;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -248,7 +249,7 @@ t,
   fill-rule: evenodd;
 }
 
-[data-layer="states"] > [data-group="statesBody"],
+[data-layer="states"],
 #provincesBody,
 [data-layer="religions"],
 [data-layer="biomes"],
@@ -328,6 +329,15 @@ i.icon-lock {
 
 text.drag {
   text-shadow: 0 0 1px red;
+}
+
+/* a highlighted label is seen over its letters on the canvas */
+#labelsStandIns {
+  opacity: 1;
+}
+
+#labelsStandIns text:not(.drag) {
+  opacity: 0;
 }
 
 .draggable {
@@ -496,9 +506,8 @@ div.textual span,
 }
 
 @media print {
-  div:not(#map, #map *),
-  canvas:not(#map *) {
-    display: none;
+  body > :not(#map, .flow, svg) {
+    display: none !important;
   }
 }
 

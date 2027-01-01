@@ -1,6 +1,6 @@
 import { authoredSizeFactor } from "@/renderers/labeling/label-sizing";
 import { groupMinZoom, groupRank, groupRestPx, groupStartPx } from "@/renderers/labeling/tier-table";
-import { getGroupStyle } from "@/renderers/labels/label-groups";
+import { getGroupStyle } from "@/renderers/layers/labels/label-groups";
 export interface GroupStyle {
   group: string;
   rank: number; // collision priority, lower wins

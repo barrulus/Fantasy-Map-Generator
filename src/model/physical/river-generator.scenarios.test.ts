@@ -30,6 +30,17 @@ it("drains a deep bowl without leaving interior depressions", async () => {
   }
 });
 
+it("leaves no land cell without a lower neighbor", async () => {
+  await generateMap({ seed: "s5", template: "pangea", points: 10000 });
+  const { h, b, c, f, i: cells } = pack.cells;
+  const heights = Rivers.alterHeights();
+  Rivers.resolveDepressions(heights);
+  const level = (i: number) =>
+    h[i] < 20 && pack.features[f[i]].type === "lake" ? pack.features[f[i]].height : heights[i];
+  const isPit = (i: number) => h[i] >= 20 && !b[i] && c[i].every(n => level(n) >= heights[i]);
+  expect(Array.from(cells).filter(isPit)).toEqual([]);
+});
+
 it("leaves no river its own ancestor when a new climate redraws the rivers", async () => {
   await generateMap({ seed: "climate-loops", template: "continents", points: 10000 });
   for (const equator of [5, 27, 0, 30, 15]) {

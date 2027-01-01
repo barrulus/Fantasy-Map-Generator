@@ -1,5 +1,5 @@
 import { Controllers } from "@/controllers";
-import { Layers } from "@/renderers/layers";
+import { Layers } from "@/renderers/layers/layers";
 import { resolveContext } from "@/ui/map-wheel/context";
 import { closeDrawer, DRAWER_ID, DRAWER_WIDTH, openDrawer, pickSide } from "@/ui/map-wheel/drawer";
 import { boxRadius, drawerOffset, VIEWPORT_MARGIN, wheelScale } from "@/ui/map-wheel/geometry";

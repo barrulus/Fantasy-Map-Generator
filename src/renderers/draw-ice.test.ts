@@ -2,10 +2,10 @@
 
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Ice } from "@/model/physical/ice-generator";
-import { drawIce, redrawIce } from "@/renderers/draw-ice";
+import { drawIce, redrawIce } from "@/renderers/layers/draw-ice";
 import { viewport } from "@/renderers/viewport/viewport";
 
-vi.mock("@/renderers/layers", () => ({
+vi.mock("@/renderers/layers/layers", () => ({
   Layers: {
     isOn: () => true,
     get: () => ({ find: (root: ParentNode = document) => root.querySelector("[data-layer=ice]") })

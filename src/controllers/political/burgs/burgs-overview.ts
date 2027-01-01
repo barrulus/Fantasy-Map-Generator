@@ -8,8 +8,8 @@ import { Burgs } from "@/model/political/burgs-generator";
 import { Meanings } from "@/model/society/names/meanings";
 import { Tags } from "@/model/tags";
 import { convertTemperature, getHeight, getTemperatureLikeness } from "@/model/units";
-import { removeEmblem } from "@/renderers/draw-emblems";
-import { Layers } from "@/renderers/layers";
+import { MapEmblems } from "@/renderers/layers/emblems/map-emblems";
+import { Layers } from "@/renderers/layers/layers";
 import { Csv } from "@/services/io/csv";
 import type { Burg } from "@/types/burg";
 import { developmentTip } from "@/ui/development-view";
@@ -205,6 +205,42 @@ const columns: EditorColumn<Burg>[] = [
     width: "2.2em",
     mobileHidden: true,
     sortBy: b => (getCenteredMarket(b) ? 1 : 0)
+  },
+  {
+    key: "citadel",
+    label: t("Citadel"),
+    icon: "icon-chess-rook",
+    width: "2.2em",
+    hidden: true,
+    mobileHidden: true,
+    sortBy: b => (b.citadel ? 1 : 0)
+  },
+  {
+    key: "walls",
+    label: t("Walls"),
+    icon: "icon-fort-awesome",
+    width: "2.2em",
+    hidden: true,
+    mobileHidden: true,
+    sortBy: b => (b.walls ? 1 : 0)
+  },
+  {
+    key: "temple",
+    label: t("Temple"),
+    icon: "icon-chess-bishop",
+    width: "2.2em",
+    hidden: true,
+    mobileHidden: true,
+    sortBy: b => (b.temple ? 1 : 0)
+  },
+  {
+    key: "shanty",
+    label: t("Shanty town"),
+    icon: "icon-campground",
+    width: "2.2em",
+    hidden: true,
+    mobileHidden: true,
+    sortBy: b => (b.shanty ? 1 : 0)
   },
   {
     key: "tags",
@@ -505,6 +541,14 @@ function renderBurgsPage(view: TableView<Burg>): void {
         <span data-col="market"
           data-tip="${market ? t("Center of the {{market}} market. Click to open", { market: Markets.getName(market) }) : t("This burg is NOT a market center")}"
           class="icon-store${market ? " pointer" : " inactive"}" data-market="${market?.i ?? ""}"></span>
+        <span data-col="citadel" data-tip="${t("Shows whether the burg has a citadel (castle)")}"
+          class="icon-chess-rook${b.citadel ? "" : " inactive"}"></span>
+        <span data-col="walls" data-tip="${t("Shows whether the burg is walled")}"
+          class="icon-fort-awesome${b.walls ? "" : " inactive"}"></span>
+        <span data-col="temple" data-tip="${t("Shows whether the burg is a religious center")}"
+          class="icon-chess-bishop${b.temple ? "" : " inactive"}"></span>
+        <span data-col="shanty" data-tip="${t("Shows whether the burg has a shanty town")}"
+          class="icon-campground${b.shanty ? "" : " inactive"}"></span>
         <div data-col="tags">
           <input
             data-tip="${t("Tags (comma-separated)")}"
@@ -572,8 +616,7 @@ function burgChangeTags(this: HTMLInputElement): void {
 
 function burgHighlightOn(event: Event): void {
   const burg = +(event.target as HTMLElement).dataset.id!;
-  const label = select(Layers.get("labels").find()).select(`[data-label-type='burg'][data-id='${burg}']`);
-  if (label.size()) label.classed("drag", true);
+  Layers.findElement(`burgLabel${burg}`)?.classList.add("drag");
 }
 
 function burgHighlightOff(): void {
@@ -625,7 +668,7 @@ function triggerBurgRemove(this: HTMLElement): void {
     onConfirm: () => {
       Burgs.remove(burgId);
       closeEntityDialogs();
-      removeEmblem("burg", burgId);
+      MapEmblems.redraw();
       burgsTable.refresh();
       Layers.draw("burgIcons", "labels", "goods", "trade");
     }
@@ -919,11 +962,9 @@ function triggerAllBurgsRemove(): void {
     message: `${t("Are you sure you want to remove all unlocked burgs except for capitals and market centers?")}<br><i>${t("To remove a capital you have to remove its state first")}</i>`,
     confirm: t("Remove"),
     onConfirm: () => {
-      for (const burg of removable()) {
-        Burgs.remove(burg.i);
-        removeEmblem("burg", burg.i);
-      }
+      for (const burg of removable()) Burgs.remove(burg.i);
       closeEntityDialogs();
+      MapEmblems.redraw();
       burgsTable.refresh();
       Layers.draw("burgIcons", "labels", "goods", "trade");
     }

@@ -1,5 +1,5 @@
 import { Controllers } from "@/controllers";
-import type { LayerId } from "@/renderers/layers";
+import type { LayerId } from "@/renderers/layers/layers";
 import { SYSTEM_PRESETS } from "@/services/style-presets";
 import type { WheelNode } from "@/ui/map-wheel/types";
 import { findEl } from "@/utils/node-utils";
@@ -35,7 +35,11 @@ export interface LayerGroup {
 }
 
 export const LAYER_GROUPS: LayerGroup[] = [
-  { label: "Terrain", icon: "icon-mountain", layers: ["heightmap", "relief", "biomes", "rivers", "lakes", "ice"] },
+  {
+    label: "Terrain",
+    icon: "icon-mountain",
+    layers: ["heightmap", "plates", "relief", "biomes", "rivers", "lakes", "ice"]
+  },
   {
     label: "Climate",
     icon: "icon-temperature-high",
@@ -190,8 +194,8 @@ export const TOOL_EDITORS: Tool[] = [
   ["Emblems", "icon-coa", "editEmblemButton"],
   ["Goods", "icon-store", "editGoods"],
   ["Heightmap", "icon-mountain", "editHeightmapButton"],
+  ["Plates", "icon-globe", "editPlatesButton"],
   ["Measurers", "icon-drafting-compass", "editMeasurersButton"],
-  ["Namesbase", "icon-font", "editNamesBaseButton"],
   ["Notes", "icon-doc", "editNotesButton"],
   ["Provinces", "icon-map-o", "editProvincesButton"],
   ["Religions", "icon-book", "editReligions"],
@@ -207,6 +211,7 @@ export const TOOL_OVERVIEWS: Tool[] = [
   ["Markers", "icon-map-pin", "overviewMarkersButton"],
   ["Markets", "icon-store", "overviewMarketsButton"],
   ["Labels", "icon-font", "overviewLabelsButton"],
+  ["Namesbase", "icon-font", "editNamesBaseButton"],
   ["Military", "icon-shield-alt", "overviewMilitaryButton"],
   ["Rivers", "icon-bezier-curve", "overviewRiversButton"],
   ["Routes", "icon-map-signs", "overviewRoutesButton"],

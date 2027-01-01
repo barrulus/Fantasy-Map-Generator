@@ -2215,16 +2215,13 @@ class RoutesModule {
     for (const route of pack.routes) this.link(route.points, route.i);
   }
 
-  getPath({ group, points }: { group: string; points: number[][] }): string {
+  getCurve(group: string): CurveFactory {
+    return this.ROUTE_CURVES[group] || this.ROUTE_CURVES.default;
+  }
+
+  getPath({ group, points }: { group: string; points: RoutePoint[] }): string {
     const lineGen = line();
-    const ROUTE_CURVES: Record<string, CurveFactory> = {
-      roads: curveCatmullRom.alpha(0.1),
-      trails: curveCatmullRom.alpha(0.1),
-      searoutes: curveCatmullRom.alpha(0.5),
-      airroutes: curveCatmullRom.alpha(0.3),
-      default: curveCatmullRom.alpha(0.1)
-    };
-    lineGen.curve(ROUTE_CURVES[group] || ROUTE_CURVES.default);
+    lineGen.curve(this.getCurve(group));
 
     if (this.hasSeamCrossing(points)) {
       return this.splitAtSeam(points)
@@ -2232,7 +2229,7 @@ class RoutesModule {
         .join(" ");
     }
 
-    const path = round(lineGen(points.map(p => [p[0], p[1]])) as string, 1);
+    const path = round(lineGen(points.map(p => [p[0], p[1]]))!, 1);
     return path;
   }
 
@@ -2256,7 +2253,7 @@ class RoutesModule {
     if (!route) return 0;
     if (this.hasSeamCrossing(route.points)) return this.getWrappedLength(route.points);
 
-    const curve = this.ROUTE_CURVES[route.group] || this.ROUTE_CURVES.default;
+    const curve = this.getCurve(route.group);
     return curveLength(
       route.points.map(([x, y]) => [x, y]),
       curve
